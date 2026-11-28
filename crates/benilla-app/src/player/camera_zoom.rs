@@ -11,10 +11,13 @@ use super::camera::CameraControl;
 pub(crate) const CAM_DIST_MIN: f32 = 0.0;
 /// The zoom ceiling, yd (`ds:` = 50.0): the cap on [`ZoomLimit`] and the top of the distance
 /// validator; also the clamp for a distance read back off disk.
-pub(crate) const CAM_DIST_MAX: f32 = 50.0;
-pub(super) const CAM_DIST_DEFAULT: f32 = 15.0;
-/// `cameraDistanceMax`'s registered default, "15.0".
-const CAM_DISTANCE_MAX_DEFAULT: f32 = 15.0;
+///
+/// Hero Defense: 100 yd (the reference's 50), so the camera can rise over a whole arena (the grid
+/// is 60 yd deep) and the castle ring; the default limit is the same and the start is 45 yd.
+pub(crate) const CAM_DIST_MAX: f32 = 100.0;
+pub(super) const CAM_DIST_DEFAULT: f32 = 45.0;
+/// `cameraDistanceMax`'s registered default, "15.0". Hero Defense: 100.
+const CAM_DISTANCE_MAX_DEFAULT: f32 = 100.0;
 /// `cameraDistanceMaxFactor`'s registered default, "1.0". The CVar has no validator: the options
 /// slider's 1 to 2 (`UIOptionsFrame.lua:90`) bounds the slider, not the value.
 const CAM_DISTANCE_MAX_FACTOR_DEFAULT: f32 = 1.0;
@@ -23,10 +26,12 @@ const CAM_DISTANCE_MAX_FACTOR_DEFAULT: f32 = 1.0;
 pub(crate) const CAM_DISTANCE_MAX_RANGE: std::ops::RangeInclusive<f32> =
     CAM_DIST_MIN..=CAM_DIST_MAX;
 /// Yards per wheel notch, the stock bindings' `CameraZoomIn(1.0)` (`Bindings.xml:707`).
-const CAM_ZOOM_STEP: f32 = 1.0;
+/// Hero Defense: four times the reference's 1.0, over the 100 yd range.
+const CAM_ZOOM_STEP: f32 = 4.0;
 /// Zoom speed in yd/s, `cameraDistanceMoveSpeed`'s default: the reference glides the distance to
 /// the wheel target at this constant speed, not an ease.
-const CAM_MOVE_SPEED: f32 = 8.33;
+/// Hero Defense: 33.3, four times the reference's 8.33, to match the wheel's four-times step.
+const CAM_MOVE_SPEED: f32 = 33.3;
 
 /// The max orbit distance, yd, from `cameraDistanceMax` and `cameraDistanceMaxFactor`: 15 at the
 /// reference's defaults. Lowering it pulls the live target in on the next frame.

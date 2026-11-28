@@ -18,6 +18,8 @@ mod display;
 pub(crate) mod duration;
 mod expr;
 pub(crate) mod forms;
+mod hero_defense;
+mod hero_defense_heroes;
 pub(crate) mod radius;
 pub(crate) mod ranges;
 mod soft_float;
@@ -847,6 +849,9 @@ pub fn load_spell_catalog(chain: &mut Chain) -> Result<SpellCatalog> {
             *slot = Some(u32_at(r, 2).unwrap_or(0));
         }
     }
+    // Hero Defense: nazvy, ikony, mireni a hodnoty kouzel, kterymi se stavi jednotky, a kouzel
+    // hrdinu (server ma stejna cisla v tabulce spell_dbc modulu mod-hero-defense).
+    hero_defense::apply(&mut spells);
     Ok(SpellCatalog(std::sync::Arc::new(CatalogTables {
         spells,
         learned_spell,

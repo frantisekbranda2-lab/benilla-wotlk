@@ -36,6 +36,13 @@ pub use model::{
     ATTRIBUTE_WOW_MERGED_SLOT, RIDER_JOINT_BIT,
 };
 mod adt;
+#[cfg(test)]
+mod hd_mesh_check;
+mod hd_rocks;
+mod hd_scenery;
+mod hd_terrain;
+mod hd_zone;
+pub use hd_zone::puddle_tint as hd_puddle_tint;
 mod terrain;
 mod wdt;
 pub use adt::{

@@ -5,6 +5,9 @@
 
 use super::*;
 
+/// Hero Defense spectate: the eye's flying speed in yards per second (Ctrl still x5).
+const HD_SPECTATE_SPEED: f32 = 80.0;
+
 /// Free-flies until the server places us, then drives the avatar and streams its movement as the
 /// mover; the dev chord with `F` toggles free fly.
 #[allow(clippy::type_complexity)]
@@ -13,7 +16,7 @@ pub(super) fn control(
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     // Tupled parameters keep this system under Bevy's limit of 16.
-    pointer: (
+    mut pointer: (
         Res<AccumulatedMouseMotion>,
         Res<camera::LookConfig>,
         Res<camera_zoom::ZoomLimit>,
@@ -24,6 +27,8 @@ pub(super) fn control(
         Res<camera_zoom::VehicleSeatZoom>,
         // The mount model's still-jump flag; absent without game data.
         Option<Res<crate::entities::Creatures>>,
+        // Hero Defense: the addon's spectate switch (`HeroDefense_Spectate`).
+        Option<ResMut<super::camera_view::HdSpectate>>,
     ),
     mut net: (
         Res<NetCommands>,
@@ -293,6 +298,15 @@ pub(super) fn control(
     apply_zoom_scroll(zoom, dt, &mut rig, zoom_bounds, zoom_floor);
 
     // Free fly is a dev tool on the dev chord: a bare `F` is the player's to bind.
+    // Hero Defense spectate: the same free fly, switched by the addon and flown faster. The body
+    // stays put and keeps fighting on the server; casts still go out as our own (gold, towers).
+    if let Some(want) = pointer.8.as_deref_mut().and_then(|s| s.request.take()) {
+        let on = want.unwrap_or(!player.detached);
+        if on && !player.detached {
+            cam.speed = HD_SPECTATE_SPEED;
+        }
+        player.detached = on;
+    }
     if crate::run_mode::dev_chord(&keys, KeyCode::KeyF) {
         player.detached = !player.detached;
     }

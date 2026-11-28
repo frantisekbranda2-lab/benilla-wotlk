@@ -70,6 +70,8 @@ macro_rules! set_field {
 }
 
 mod action;
+// Hero Defense: the spellbook card picker (`HeroDefense_Cards*`), drawn by the app.
+pub mod hero_defense_cards;
 mod action_bar_toggles;
 mod action_slots;
 mod addon_message;
@@ -1234,6 +1236,7 @@ fn install_in_game(lua: &Lua) -> mlua::Result<()> {
     mirror_timer::install(lua)?;
     follow::install(lua)?;
     camera_view::install(lua)?;
+    hero_defense_cards::install(lua)?;
     input_verbs::install(lua)?;
     session::install(lua)?;
     pvp::install(lua)?;

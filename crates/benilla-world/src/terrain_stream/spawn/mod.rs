@@ -477,7 +477,7 @@ pub(super) fn spawn_loaded_placements(
                     let first_kept = ents.len();
                     // The collision hull, welded into the owner tile's batch: the body's and the
                     // camera's, never the mouse pick's, which tests the drawn batches.
-                    if let Some((verts, tris)) = (!doodad_bodies_disabled())
+                    if let Some((verts, tris)) = (p.solid && !doodad_bodies_disabled())
                         .then(|| placement_collider_data(m.collision.as_ref(), &p.transform))
                         .flatten()
                     {
@@ -1236,6 +1236,7 @@ mod retire_tests {
             name_set: 0,
             doodads,
             portal_instance: None,
+            solid: true,
             refs: 1,
             owner: (0, 0),
             sleeper: None,

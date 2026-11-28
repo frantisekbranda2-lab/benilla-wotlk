@@ -621,7 +621,8 @@ pub(crate) const REGISTERED_WOTLK: &[Registered] = &[
     // 0x10 but the vehicle distance's 0x20. No host reader: the follow rig keeps its own model.
     same("cameraSavedVehicleDistance", "-1.0").per_character(),
     same("mouseInvertYaw", "0").per_account(),
-    same("cameraDistanceMoveSpeed", "8.33").per_account(),
+    // Hero Defense: 33.3 (reference 8.33), see `camera_zoom::CAM_MOVE_SPEED`.
+    same("cameraDistanceMoveSpeed", "33.3").per_account(),
     same("cameraFoVSmoothSpeed", "0.5").per_account(),
     same("cameraDistanceSmoothSpeed", "8.33").per_account(),
     same("cameraHeightSmoothSpeed", "1.2").per_account(),
@@ -933,7 +934,8 @@ pub(crate) const REGISTERED: &[Registered] = &[
     // `player::camera::on_cvar` does the same. The factor is MAX_FOLLOW_DIST
     // (`UIOptionsFrame.lua:90`), registered "1.0" with no validator: the slider's 1 to 2 is the
     // slider's, not the CVar's.
-    same("cameraDistanceMax", "15.0").per_account(),
+    // Hero Defense: 100 (reference 15), see `camera_zoom::CAM_DIST_MAX`.
+    same("cameraDistanceMax", "100.0").per_account(),
     same("cameraDistanceMaxFactor", "1.0").per_account(),
     // `cameraSmoothStyle`, the auto-return behind the character. The engine's enum is 0 Never, 1
     // Smart, 2 Always, as the stock dropdown writes it (`UIOptionsFrame.lua:525,536,547`); 3, the
@@ -1220,6 +1222,23 @@ pub(crate) const REGISTERED: &[Registered] = &[
     // once at startup as accepted (1) and changed (negative), and its `Accept*` writes "1".
     same("readTOS", "0"),
     same("readEULA", "0"),
+    // Hero Defense: "Zapamatuj si heslo" na prihlasovaci obrazovce (glue HdLogin.lua). Heslo je
+    // v Config.wtf citelne.
+    ours(
+        "hdSavePassword",
+        "0",
+        "Hero Defense: the login screen's remember-password box; 3.3.5a has none",
+    ),
+    ours(
+        "hdSavedPassword",
+        "",
+        "Hero Defense: the remembered password, plain text in Config.wtf; 3.3.5a has none",
+    ),
+    ours(
+        "hdMenuBackdrop",
+        "0",
+        "Hero Defense: 1 while the main menu paints its own backdrop picture; 3.3.5a has none",
+    ),
     same("readScanning", "0"),
     same("readContest", "0"),
     // The screenshot writer's rows (`0x401ee4` "jpeg", `0x401f0c` "3", flags 1): `tga` in any case

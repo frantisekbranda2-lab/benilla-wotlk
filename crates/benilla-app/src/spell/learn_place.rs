@@ -23,6 +23,11 @@ const ATTR_EX2_ALLOW_WHILE_NOT_SHAPESHIFTED: u32 = 0x0008_0000;
 const AURA_MOD_SHAPESHIFT: u32 = 36;
 /// The auto-place's level gate, `UNIT_FIELD_LEVEL <= 0xa` (`0x542d5a`).
 const AUTO_PLACE_LEVEL_LIMIT: u32 = 11;
+/// Hero Defense: the game lays the hero's bar out itself (the server at game start, the addon for
+/// each spell a card grants), so a learned spell is never placed here: the build spells of the
+/// units stay off the bar and a hero spell is not on it twice. Off in the tests, which pin the
+/// reference's registrar.
+const HD_GAME_OWNS_BAR: bool = !cfg!(test);
 /// The classes whose spells page by form (`0x53b970`'s class test): warrior, rogue, druid.
 const CLASS_WARRIOR: u8 = 1;
 const CLASS_ROGUE: u8 = 4;
@@ -46,7 +51,8 @@ pub(crate) struct Learner {
 /// level 11, the rank below 2 (`0x542d76`: no rank, or rank 1), not passive, not a stance-bar
 /// spell, and no shapeshift aura effect.
 pub(crate) fn auto_place_allowed(display: &SpellDisplay, level: u32) -> bool {
-    level < AUTO_PLACE_LEVEL_LIMIT
+    !HD_GAME_OWNS_BAR
+        && level < AUTO_PLACE_LEVEL_LIMIT
         && display.rank_number() < 2
         && display.attributes & ATTR_PASSIVE == 0
         && display.attributes_ex2 & ATTR_EX2_DISPLAY_IN_STANCE_BAR == 0

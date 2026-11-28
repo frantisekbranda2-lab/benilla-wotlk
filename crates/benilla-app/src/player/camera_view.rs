@@ -243,6 +243,15 @@ struct ViewTargets<'w, 's> {
     rig: ResMut<'w, CameraControl>,
     cam: Query<'w, 's, &'static mut FlyCam, With<WorldCamera>>,
     player: Res<'w, Player>,
+    /// Hero Defense: the addon's spectate switch, for the controller ([`HdSpectate`]).
+    spectate: ResMut<'w, HdSpectate>,
+}
+
+/// Hero Defense spectate ("the eye"): free-fly asked for by the addon (`HeroDefense_Spectate`).
+/// `request` is `Some(None)` to toggle, `Some(Some(on))` to set; the controller takes it.
+#[derive(Resource, Default)]
+pub(crate) struct HdSpectate {
+    pub(crate) request: Option<Option<bool>>,
 }
 
 /// Drain the Lua queue and the barber chair's view into the rig, before [`super::control`] seats
@@ -343,6 +352,21 @@ fn drain_view_requests(
                     );
                 }
             }
+            CameraViewRequest::HdPose {
+                distance,
+                pitch_deg,
+            } => {
+                // Hero Defense: the distance glides there at the wheel's speed and the pitch is
+                // seated, the yaw kept. Nothing is written to the CVars, so the player's saved
+                // views stay as they were.
+                let pose = ViewPose::from_reference(distance, pitch_deg, 0.0);
+                targets.rig.target_distance = pose.distance;
+                cam.pitch = pose.pitch.clamp(-CAM_PITCH_LIMIT, CAM_PITCH_LIMIT);
+            }
+            CameraViewRequest::HdSpectate(want) => {
+                // The controller owns `Player::detached`; it takes the request on its next tick.
+                targets.spectate.request = Some(want);
+            }
             CameraViewRequest::FlipYaw(degrees) => {
                 // `cam[+0x100] += arg * pi/180`. The reference keeps the flip in its own yaw field,
                 // added outside the follow channel, so it survives re-centring; the rig has one
@@ -388,6 +412,7 @@ fn apply(
 
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<CameraViews>()
+        .init_resource::<HdSpectate>()
         .add_message::<BarberView>()
         // After the config load, so the persisted views are in before anything selects one.
         .add_systems(Startup, load_saved_views.after(crate::cvars::CvarLoad))

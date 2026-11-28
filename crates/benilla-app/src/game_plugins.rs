@@ -111,6 +111,8 @@ impl PluginGroup for GamePlugins {
         PluginGroupBuilder::start::<Self>()
             // The game's own WGSL, compiled in, before anything that could ask for one.
             .add(crate::shaders::plugin)
+            // Hero Defense: vlastni modely (glTF), mrizka, karty, nacitaci obrazovka, data ze serveru.
+            .add(crate::hero_defense::plugin)
             .add(BowstringPlugin)
             .add(crate::weapon_trail::WeaponTrailPlugin)
             .add(FishingLinePlugin)

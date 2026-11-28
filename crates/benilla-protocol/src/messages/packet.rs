@@ -1609,6 +1609,8 @@ pub enum ServerPacket {
     WhoResults(WhoResults),
     /// `SMSG_GUILD_QUERY_RESPONSE`: a guild's name, ten rank names and tabard, cached by guild id.
     GuildQueryResponse(GuildQueryResponse),
+    /// Hero Defense: radek dat pro menu (`SMSG_DBLOOKUP`, jeden C retezec).
+    HdData(String),
     /// `SMSG_GUILD_ROSTER`: a complete snapshot, resent on any change: MOTD, info, ranks, members.
     GuildRoster(GuildRoster),
     /// `MSG_GUILD_PERMISSIONS`: our rank's rights and the bank's tab count.
@@ -2388,6 +2390,7 @@ impl ServerPacket {
             ServerPacket::FeatureSystemStatus { .. } => "SMSG_FEATURE_SYSTEM_STATUS".into(),
             ServerPacket::WhoResults(..) => "SMSG_WHO".into(),
             ServerPacket::GuildQueryResponse(..) => "SMSG_GUILD_QUERY_RESPONSE".into(),
+            ServerPacket::HdData(..) => "SMSG_DBLOOKUP".into(),
             ServerPacket::GuildRoster(..) => "SMSG_GUILD_ROSTER".into(),
             ServerPacket::GuildPermissions(..) => "MSG_GUILD_PERMISSIONS".into(),
             ServerPacket::GuildEvent(..) => "SMSG_GUILD_EVENT".into(),

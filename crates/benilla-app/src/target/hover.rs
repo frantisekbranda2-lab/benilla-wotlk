@@ -296,8 +296,13 @@ pub(super) fn update_hover(
     rig: Res<CameraControl>,
     pointer_over_ui: Res<PointerOverUi>,
     occlusion: Res<PickOcclusion>,
-    // The unit whose plate holds the pointer, as of last frame's plate layout.
-    plate_hover: Res<crate::vplates::PlateHover>,
+    // The unit whose plate holds the pointer, as of last frame's plate layout. Hero Defense: with
+    // it the health bars over units (`hero_defense/bars.rs`), clickable as plates are; tupled to
+    // stay under Bevy's limit of 16.
+    (plate_hover, bar_hits): (
+        Res<crate::vplates::PlateHover>,
+        Option<Res<crate::hero_defense::BarHits>>,
+    ),
     mut hovered: ResMut<Hovered>,
     mesh_assets: Res<Assets<Mesh>>,
     pose: PickPose,
@@ -375,6 +380,15 @@ pub(super) fn update_hover(
     }) else {
         return;
     };
+    // Hero Defense: ukazatel zivotu nad jednotkou stoji za jednotku (najeti, tooltip i klik ji
+    // vyberou), jako nameplate.
+    if let Some(entity) = bar_hits.as_deref().and_then(|h| h.at(cursor)) {
+        hovered.target = Some(entity);
+        hovered.guid = units.get(entity).ok().map(|(g, _)| g.0);
+        hovered.distance = 0.0;
+        *last_pick = Some(entity);
+        return;
+    }
     let Ok(ray) = camera.viewport_to_world(cam_tf, cursor) else {
         return;
     };

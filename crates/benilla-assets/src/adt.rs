@@ -218,7 +218,7 @@ impl AssetLoader for AdtLoader {
             .unwrap_or_default()
             .to_owned();
         let (big_alpha, vertex_colors) = self.wdt_flags(ctx, &map).await;
-        let tile = adt_to_tile_mesh(
+        let mut tile = adt_to_tile_mesh(
             &bytes,
             &self.liquid,
             self.liquid.map_id(&map),
@@ -226,6 +226,8 @@ impl AssetLoader for AdtLoader {
             vertex_colors,
         )
         .map_err(to_io)?;
+        // Hero Defense: herni plocha kolem hradu bez objektu a se srovnanym terenem.
+        crate::hd_zone::apply(&ctx.path().to_string(), &mut tile);
 
         // Layer array: a solid-green fallback at index 0, then each unique layer texture, packed
         // once the whole tile is read.

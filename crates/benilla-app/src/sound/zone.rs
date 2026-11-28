@@ -84,6 +84,9 @@ const LUA_MUSIC_VOLUME: f32 = 1.0;
 /// nothing playing still pushes out a start that was due.
 const LUA_MUSIC_SCHEDULE_SECS: f64 = 6.0;
 
+/// Hero Defense: `AreaTable` zona, jejiz hudbu klient hraje v oblasti hry (Elwynn Forest).
+const HD_MUSIC_AREA: u32 = 12;
+
 /// The ambience crossfade, both legs (out over `0x40a00000 = 5.0f`, in over `5.0f` to the kit
 /// volume); submerge/emerge is instant instead.
 const AMBIENCE_TRANSITION_FADE_MS: u64 = 5000;
@@ -305,6 +308,19 @@ fn zone_audio(
             Some(r) => (r.music.map(|m| m.id).unwrap_or(0), r.intro),
             None => (0, None),
         };
+        // Hero Defense: venku v oblasti hry (Thousand Needles, Shimmering Flats; klient jinou zonu
+        // nenacita) hraje hudba Elwynn Forest misto hudby zony (Adam 17. 11. 2026). Zmenseny klient
+        // ji ma (core tools/region/trim_client.js --hudba-zony), interiery si nechavaji svou.
+        // WotLK klient nacita cely svet, proto jen v oblasti hry: Thousand Needles (400), The
+        // Shimmering Flats (439) a Mirage Raceway (2240).
+        if resolved.is_some() && matches!(area, Some(400 | 439 | 2240)) {
+            if let Some(elwynn) = areas.0.resolve(HD_MUSIC_AREA) {
+                if let Some(m) = elwynn.music {
+                    music_row = m.id;
+                }
+                intro = elwynn.intro;
+            }
+        }
         if let Some(i) = inside {
             if i.zone_music != 0 {
                 music_row = i.zone_music;

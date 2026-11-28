@@ -1811,7 +1811,10 @@ pub(crate) fn send_addon_message(world: &World, mut send: benilla_ui::script::Ad
     if send.distribution == D::Raid && !in_raid {
         send.distribution = D::Party;
     }
-    if send.distribution == D::Party && !in_party {
+    // Hero Defense: its own addon's commands ("HD<TAB>...") go to the server on PARTY with or
+    // without a party; the server takes them itself and relays them to nobody.
+    let hero_defense = send.text.starts_with(b"HD\t");
+    if send.distribution == D::Party && !in_party && !hero_defense {
         debug!("chat: addon message on PARTY with no party; not sent");
         return;
     }

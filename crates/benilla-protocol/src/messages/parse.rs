@@ -2383,6 +2383,7 @@ fn parse_server_body(
         opcode::SMSG_GUILD_QUERY_RESPONSE => {
             ServerPacket::GuildQueryResponse(guild::read_guild_query_response(&mut r)?)
         }
+        opcode::SMSG_DBLOOKUP => ServerPacket::HdData(read_cstring(&mut r)?),
         opcode::SMSG_GUILD_ROSTER => ServerPacket::GuildRoster(guild::read_guild_roster(&mut r)?),
         opcode::MSG_GUILD_PERMISSIONS => {
             ServerPacket::GuildPermissions(guild::read_guild_permissions(&mut r)?)

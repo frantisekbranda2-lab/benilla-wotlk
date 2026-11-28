@@ -2899,10 +2899,18 @@ pub(super) fn route_cast_visuals(
             let dest_tag = stages.and_then(|s| s.missile_dest_attachment());
             let missile_sound = stages.and_then(|s| s.missile_sound);
             // The release gate (inverted).
-            let awaits_release = stages
-                .filter(|s| s.cast != 0)
-                .and_then(|s| visuals.0.kit(s.cast))
-                .is_some_and(|k| k.anim_id.is_some());
+            // Hero Defense: vez nema animaci sesilani (model totemu je schovany nebo nema klip
+            // kitu), strela by cekala na keyframe, ktery neprijde: leti hned.
+            let hd_tower = units
+                .get(go.caster)
+                .ok()
+                .and_then(|(_, store, ..)| store.0.object_entry())
+                .is_some_and(crate::hero_defense::is_tower_unit);
+            let awaits_release = !hd_tower
+                && stages
+                    .filter(|s| s.cast != 0)
+                    .and_then(|s| visuals.0.kit(s.cast))
+                    .is_some_and(|k| k.anim_id.is_some());
             let base = MissileSpawn {
                 caster: go.caster,
                 spell_id: go.spell_id,

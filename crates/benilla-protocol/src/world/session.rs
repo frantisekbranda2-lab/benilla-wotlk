@@ -45,7 +45,9 @@ impl std::error::Error for WorldAuthReject {}
 /// server's cache version (sent after the authentication), which the `.wdb` files are checked
 /// against, and the account's account-data times and bytes, the realm split state and the paid
 /// character services' results, which the character screen asks for.
-const GLUE_KEPT: [u16; 8] = [
+const GLUE_KEPT: [u16; 9] = [
+    // Hero Defense: radky dat pro menu (statistiky hrdinu, zebricek) prijdou hned za seznamem postav.
+    opcode::SMSG_DBLOOKUP,
     opcode::SMSG_CLIENTCACHE_VERSION,
     opcode::SMSG_ACCOUNT_DATA_TIMES,
     opcode::SMSG_UPDATE_ACCOUNT_DATA,
@@ -289,6 +291,9 @@ impl WorldSession {
             }
             ServerPacket::RealmSplit(s) => {
                 self.glue_events.push(SessionEvent::RealmSplit(s.clone()));
+            }
+            ServerPacket::HdData(text) => {
+                self.glue_events.push(SessionEvent::HdData(text.clone()));
             }
             ServerPacket::CharRename(r) => {
                 self.glue_events.push(SessionEvent::CharRename(r.clone()))

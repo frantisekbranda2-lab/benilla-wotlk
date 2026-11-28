@@ -200,8 +200,25 @@ pub fn load_chr_classes(chain: &mut Chain) -> Result<ChrClasses> {
             required_expansion: u32_at(r, REQUIRED_EXPANSION_FIELD).unwrap_or(0),
         });
     }
+    // Hero Defense: nasich 5 class ma vlastni nazvy (tvorba postavy, UnitClass, tooltipy).
+    for (id, name) in HD_CLASS_NAMES {
+        if let Some(row) = table.by_id.get_mut(&id) {
+            row.name = Some(name.to_string());
+        }
+        for row in table.names.iter_mut().filter(|n| n.id == id) {
+            row.name = name.to_string();
+            row.female = name.to_string();
+            row.male = name.to_string();
+        }
+    }
     Ok(table)
 }
+
+/// Hero Defense: jen techto 5 class jde vytvorit (server: `CharacterHandler.cpp`), kazda pro
+/// kazdou rasu. Zaklad ve WoW: Warrior, Hunter, Mage, Warlock a Shaman (HERO_DEFENSE_HEROES.md;
+/// Shaman od changelogu 123, v nabidce posledni).
+pub const HD_CLASS_NAMES: [(u32, &str); 5] =
+    [(1, "Melee"), (3, "Ranged"), (8, "Spell"), (9, "DoT"), (7, "Shaman")];
 
 #[cfg(test)]
 mod tests {

@@ -36,6 +36,14 @@ pub enum CameraViewRequest {
     Prev,
     /// `FlipCameraYaw(degrees)`: add degrees to the camera's yaw; `Bindings.xml` passes 180.
     FlipYaw(f32),
+    /// Hero Defense, not in 1.12: `HeroDefense_CameraPose(distance, pitch)` glides the camera to
+    /// `distance` yards and `pitch` degrees down (positive), keeping its yaw, as `SetView`
+    /// does. The addon's camera switch (WoW view / war view) calls it.
+    HdPose { distance: f32, pitch_deg: f32 },
+    /// Hero Defense, not in 1.12: `HeroDefense_Spectate([on])` detaches the camera from the
+    /// body (free-fly, the "eye") or attaches it back; no argument toggles. The body stays where
+    /// it stands and keeps fighting on the server.
+    HdSpectate(Option<bool>),
 }
 
 impl super::UiScript {
@@ -123,6 +131,42 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
         lua.create_function(|lua, ()| {
             let mut model = crate::script::model_mut_of(lua);
             model.camera_view_requests.push(CameraViewRequest::Prev);
+            Ok(())
+        })?,
+    )?;
+
+    // Hero Defense: HeroDefense_Spectate([on]), see [`CameraViewRequest::HdSpectate`]. Any value
+    // other than nil/false/0 switches it on.
+    g.set(
+        "HeroDefense_Spectate",
+        lua.create_function(|lua, on: Value| {
+            let want = match on {
+                Value::Nil => None,
+                Value::Boolean(b) => Some(b),
+                v => Some(lua.coerce_number(v).ok().flatten().map_or(true, |n| n != 0.0)),
+            };
+            let mut model = crate::script::model_mut_of(lua);
+            model
+                .camera_view_requests
+                .push(CameraViewRequest::HdSpectate(want));
+            Ok(())
+        })?,
+    )?;
+
+    // Hero Defense: HeroDefense_CameraPose(distance, pitchDegrees), see
+    // [`CameraViewRequest::HdPose`].
+    g.set(
+        "HeroDefense_CameraPose",
+        lua.create_function(|lua, (distance, pitch): (Value, Value)| {
+            let d = lua.coerce_number(distance).ok().flatten();
+            let p = lua.coerce_number(pitch).ok().flatten();
+            if let (Some(d), Some(p)) = (d, p) {
+                let mut model = crate::script::model_mut_of(lua);
+                model.camera_view_requests.push(CameraViewRequest::HdPose {
+                    distance: d as f32,
+                    pitch_deg: p as f32,
+                });
+            }
             Ok(())
         })?,
     )?;

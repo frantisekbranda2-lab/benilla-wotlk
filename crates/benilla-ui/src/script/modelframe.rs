@@ -596,6 +596,10 @@ pub(super) fn install_player_model(lua: &Lua) -> mlua::Result<()> {
         })?,
     )?;
 
+    // PREVOD (Hero Defense): `SetDisplayInfo(displayID)`, kterou addon HeroDefense kresli model
+    // nepritele v banneru ohlaseni vlny, tu zatim neni (3.3.5a ji nema; ve verzi 1.12 ji mel nas
+    // klient jako `Model::set_pane_display`). Addon se bez ni obejde: model vynecha a text vystredi.
+
     lua.set_named_registry_value(REG_PLAYERMODEL_METHODS, m)
 }
 

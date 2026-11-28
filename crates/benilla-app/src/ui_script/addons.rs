@@ -117,7 +117,9 @@ impl Addon {
     /// `"<Addon>/<file>: <error>"`, for the tests to assert empty.
     fn load(&self, script: &UiScript, toc: &mut Status) -> Vec<String> {
         // A folder addon runs tainted; the core's and the chain's secure files carry no owner.
-        if matches!(self.source, Source::Dir(_)) {
+        // Hero Defense: its own addon is part of the game's interface (it casts the build spells,
+        // aims and auto-fights), so it loads as secure code, as every 1.12 addon ran.
+        if matches!(self.source, Source::Dir(_)) && self.name != HD_ADDON {
             return script.with_addon_owner(&self.name, || {
                 self.load_files_into(script, &self.toc.files, toc)
             });
@@ -260,6 +262,9 @@ pub(crate) fn read_addon_file(root: &Path, req: &str) -> Option<Vec<u8>> {
         .and_then(|rel| benilla_ui::source::read_under(root, rel))
         .or_else(|| super::reference_ui::read(&req.replace('/', "\\")))
 }
+
+/// Hero Defense: the folder name of the game's own addon, loaded untainted ([`Addon::load`]).
+const HD_ADDON: &str = "HeroDefense";
 
 /// `req` with the `Interface/AddOns/` prefix stripped, or `None` without it; matched
 /// case-insensitively, as the reference is a Windows client (`Interface\Addons\` is the same path).

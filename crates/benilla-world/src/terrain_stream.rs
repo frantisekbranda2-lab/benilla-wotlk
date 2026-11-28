@@ -60,6 +60,38 @@ pub use queries::{
 /// uncapped, a cold start spawns the whole ring at once and blocks the main thread for seconds.
 const SPAWN_BUDGET: Duration = Duration::from_millis(4);
 
+/// A world limited to one area (Hero Defense: the game runs on one zone and its server has map
+/// data for that zone only). With the resource present, only the tiles of `map` that touch the
+/// WoW-space rectangle stream (terrain, buildings, doodads, water, clutter); other maps stream
+/// nothing. Absent (the default), streaming is unchanged.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct TerrainRegion {
+    pub map: u32,
+    pub min_x: f32,
+    pub max_x: f32,
+    pub min_y: f32,
+    pub max_y: f32,
+}
+
+impl TerrainRegion {
+    /// The inclusive tile range `((x0, y0), (x1, y1))` on the streamer's tile axes.
+    pub fn tile_range(&self) -> ((i32, i32), (i32, i32)) {
+        let a = benilla_formats::world_to_chunk(self.min_x, self.min_y);
+        let b = benilla_formats::world_to_chunk(self.max_x, self.max_y);
+        let t = |c: u32| (c / 16) as i32;
+        (
+            (t(a.0).min(t(b.0)), t(a.1).min(t(b.1))),
+            (t(a.0).max(t(b.0)), t(a.1).max(t(b.1))),
+        )
+    }
+
+    /// Whether tile `(tx, ty)` of map `map_id` may stream.
+    pub fn allows(&self, map_id: u32, tx: i32, ty: i32) -> bool {
+        let ((x0, y0), (x1, y1)) = self.tile_range();
+        map_id == self.map && (x0..=x1).contains(&tx) && (y0..=y1).contains(&ty)
+    }
+}
+
 /// The streamer's residency state: the loaded tiles and the entity each spawned as.
 /// The Effects page's two terrain switches, read by the shared light blob's row 19 every frame, so
 /// a write shows on the next frame where the reference applies them at the next map load.
@@ -195,6 +227,9 @@ struct Placement {
     /// The tile owning an M2 doodad's hull weld and merged blobs, first the registering tile;
     /// WMOs never read it.
     owner: (i32, i32),
+    /// Whether an M2 doodad spawns its collision hull; false for `Doodad::no_collision` (Hero
+    /// Defense scenery). WMOs never read it.
+    solid: bool,
     /// An M2 doodad's wake record when it can sleep ([`spawn::Sleeper`]).
     sleeper: Option<spawn::Sleeper>,
     /// Probe slots of WMO props with no part to own one (merged or sleepy), released with the
@@ -505,6 +540,9 @@ fn stream_terrain(
         Option<Res<CurrentMap>>,
         Option<Res<MapCatalogRes>>,
         Res<crate::view::ViewDistance>,
+        // Hero Defense: a world limited to one area, see `TerrainRegion`. In this tuple to stay
+        // under the system param limit.
+        Option<Res<TerrainRegion>>,
     ),
     mut load_progress: Option<ResMut<WorldLoadProgress>>,
     // The stream-batch accumulators the map-change drop must clear.
@@ -517,7 +555,7 @@ fn stream_terrain(
 ) {
     let (mut welds, mut static_merge, mut staticgx) = batchers;
     let (mut materials, mut meshes, wdts, _time, mut activity) = asset_stores;
-    let (current_map, map_catalog, view) = location;
+    let (current_map, map_catalog, view, region) = location;
     // Idle until other plugins' startup has made the light buffer and the map catalog.
     let (Some(shared_light), Some(map_catalog)) = (shared_light, map_catalog) else {
         return;
@@ -628,6 +666,10 @@ fn stream_terrain(
     let mut desired = window.wanted_tiles();
     if let Some(w) = wdt_index {
         desired.retain(|&(tx, ty)| w.has_tile(tx as u32, ty as u32));
+    }
+    // A world limited to one area (`TerrainRegion`): nothing outside it streams.
+    if let Some(r) = region.as_deref() {
+        desired.retain(|&(tx, ty)| r.allows(map_id, tx, ty));
     }
 
     // A focus off the map's tile grid, usually one written in another map's coordinates, wants no
@@ -977,6 +1019,7 @@ fn register_doodad<'a>(
             name_set: 0,
             doodads: Vec::new(),
             portal_instance: None,
+            solid: !d.no_collision,
             refs: 1,
             owner: tile,
             sleeper: None,
@@ -1008,6 +1051,7 @@ fn register_wmo(placements: &mut Placements, asset_server: &AssetServer, w: &Wmo
             name_set: w.name_set,
             doodads: Vec::new(),
             portal_instance: None,
+            solid: true,
             refs: 1,
             owner: (0, 0), // unread for WMOs: their prop hulls weld per placement
             sleeper: None,
@@ -1451,6 +1495,7 @@ mod straddler_tests {
             name_set: 0,
             doodads: Vec::new(),
             portal_instance: None,
+            solid: true,
             refs: 1,
             owner,
             sleeper: None,

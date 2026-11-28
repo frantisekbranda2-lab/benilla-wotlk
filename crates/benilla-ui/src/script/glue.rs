@@ -68,6 +68,10 @@ pub const GLUE_EVENTS: [&str; 41] = [
     "CLIENT_CONVERTED",
 ];
 
+/// Hero Defense: udalost s radkem dat ze serveru (`SMSG_DBLOOKUP`), arg1 = text. Neni v tabulce
+/// udalosti puvodniho klienta; menu Hero Defense se na ni registruje a hostitel ji smi poslat.
+pub const HD_GLUE_DATA: &str = "HD_GLUE_DATA";
+
 impl VmKind {
     /// The event table's own spelling of `name` for `RegisterEvent`/`UnregisterEvent` (`0x49efe0`,
     /// `0x49f060`), or `None` for a name the table lacks, which registers nothing.
@@ -81,6 +85,7 @@ impl VmKind {
             VmKind::Glue => GLUE_EVENTS
                 .iter()
                 .copied()
+                .chain(std::iter::once(HD_GLUE_DATA))
                 .find(|e| e.eq_ignore_ascii_case(name)),
         }
     }
@@ -90,7 +95,7 @@ impl VmKind {
     pub(crate) fn fires(self, event: &str) -> bool {
         match self {
             VmKind::InGame => true,
-            VmKind::Glue => GLUE_EVENTS.contains(&event),
+            VmKind::Glue => GLUE_EVENTS.contains(&event) || event == HD_GLUE_DATA,
         }
     }
 }
