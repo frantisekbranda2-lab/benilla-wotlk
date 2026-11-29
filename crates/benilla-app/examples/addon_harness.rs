@@ -338,6 +338,21 @@ fn main() {
                 "--tick" => Some(addon_harness::probe::Step::Tick(
                     rest.get(i + 1)?.parse().ok()?,
                 )),
+                // Hero Defense: `--event NAME [--arg text | --num number]...`, the arguments are
+                // the pairs that follow directly.
+                "--event" => {
+                    let args = rest
+                        .get(i + 2..)
+                        .unwrap_or_default()
+                        .chunks(2)
+                        .take_while(|c| c.len() == 2 && (c[0] == "--arg" || c[0] == "--num"))
+                        .map(|c| (c[0] == "--num", c[1].clone()))
+                        .collect();
+                    Some(addon_harness::probe::Step::Event(
+                        rest.get(i + 1)?.clone(),
+                        args,
+                    ))
+                }
                 "--mouse" => {
                     let (x, y) = rest.get(i + 1)?.split_once(',')?;
                     Some(addon_harness::probe::Step::Mouse(

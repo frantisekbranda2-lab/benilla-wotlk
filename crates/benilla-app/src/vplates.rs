@@ -293,6 +293,11 @@ pub(crate) fn text_px(h: f32, basis: f32) -> f32 {
     (h * basis).round().min(32.0)
 }
 
+/// Hero Defense: the plates are off, its own health bars draw instead (`hero_defense/bars.rs`),
+/// so the V keys and the saved CVars leave both plate kinds off.
+// Off in the tests, which pin the stock plates.
+const HD_BARS_REPLACE_PLATES: bool = !cfg!(test);
+
 /// Re-read the two CVars whenever the registry moved; read rather than observed, so the silent
 /// per-character drop at logout (`0x767350`) turns them off too.
 pub(crate) fn read_plate_cvars(
@@ -304,8 +309,8 @@ pub(crate) fn read_plate_cvars(
     };
     let on = |name: &str| cvars.flag(name).unwrap_or(false);
     let now = VPlateMode {
-        enemies: on("nameplateShowEnemies"),
-        friends: on("nameplateShowFriends"),
+        enemies: !HD_BARS_REPLACE_PLATES && on("nameplateShowEnemies"),
+        friends: !HD_BARS_REPLACE_PLATES && on("nameplateShowFriends"),
         class_colours: on("ShowClassColorInNameplate"),
         pets: [
             on("nameplateShowEnemyPets"),

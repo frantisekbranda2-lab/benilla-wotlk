@@ -47,6 +47,14 @@ const CLIFF_VAR: f64 = 3.0;
 /// mrizky zvedaji ke skale. Plosina sama ma okraj jen `MARGIN` = 3 yd, proto lem navic.
 const GRID_APRON: f64 = 4.2;
 
+/// Cerny trh: server ho stavi na okraj plosiny u vychodu areny, mistne (od hradu, doleva); server
+/// `hd_defs.h`, `HD_MARKET_FORWARD` a `HD_MARKET_LEFT`. Hned za hranou plosiny stoupa skala
+/// a trojuhelniky site (vrcholy po 4,17 yd, k bodu nejdal 5,9 yd) ho v nekterych arenach zvedaly do
+/// skaly (arena 4, backlog 15). Kolem nej je proto rovny vyklenek ve vysce plosiny o polomeru
+/// `MARKET_PAD`: do 3 yd od obchodnika je sit jiste rovna (rekvizity tam smi stat).
+pub(crate) const MARKET: (f64, f64) = (98.5, 20.0);
+pub(crate) const MARKET_PAD: f64 = 9.0;
+
 pub(crate) const P_NEAR: f64 = FINAL_PATH - MARGIN;
 const P_FAR: f64 = ARENA_FAR + MARGIN;
 const P_HALF: f64 = ARENA_HALF + MARGIN;
@@ -184,6 +192,11 @@ pub(crate) fn walk_height(x: f64, y: f64) -> (f64, f64) {
         if d < best_d {
             (best_d, best_h) = (d, ramp_h(f.clamp(RAMP_BOT, RAMP_TOP)));
         }
+        // Vyklenek Cerneho trhu ve skale pred plosinou.
+        let d = ((f - MARKET.0).hypot(l - MARKET.1) - MARKET_PAD).max(0.0);
+        if d < best_d {
+            (best_d, best_h) = (d, PLATEAU_H);
+        }
     }
     (best_d, best_h)
 }
@@ -255,20 +268,35 @@ mod tests {
     /// Body z prototypu (x, y, vyska, vzdalenost od pochozi plochy, jeji vyska, skalnatost).
     const VECTORS: &str = include_str!("hd_terrain_vectors.txt");
 
+    /// Bod do 40 yd od vyklenku Cerneho trhu: vyklenek (backlog 15) prototyp nezna a skala kolem
+    /// nej stoupa jinak (vyska skaly zavisi na vzdalenosti od pochozi plochy az do 30 yd).
+    fn near_market_niche(x: f64, y: f64) -> bool {
+        (1..SLOTS).any(|k| {
+            let (f, l) = local(x, y, k);
+            (f - MARKET.0).hypot(l - MARKET.1) < MARKET_PAD + 31.0
+        })
+    }
+
     #[test]
     fn matches_prototype() {
+        let mut checked = 0;
         for line in VECTORS.lines() {
             let v: Vec<f64> = line
                 .split_whitespace()
                 .map(|s| s.parse().unwrap())
                 .collect();
             let (x, y) = (v[0], v[1]);
+            if near_market_niche(x, y) {
+                continue;
+            }
+            checked += 1;
             let (d, b) = walk_height(x, y);
             assert!((height(x, y) - v[2]).abs() < 1e-6, "height at {x} {y}");
             assert!((d.min(1e6) - v[3]).abs() < 1e-6, "dist at {x} {y}");
             assert!((b - v[4]).abs() < 1e-9, "base at {x} {y}");
             assert!((rockiness(x, y) - v[5]).abs() < 1e-6, "rock at {x} {y}");
         }
+        assert!(checked >= 250, "s prototypem porovnano jen {checked} bodu");
     }
 
     #[test]

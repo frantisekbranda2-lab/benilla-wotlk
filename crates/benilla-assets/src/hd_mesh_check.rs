@@ -419,6 +419,37 @@ fn walls_beside_walkable_ground_are_steep() {
 }
 
 #[test]
+fn market_niche_is_flat_on_the_terrain_mesh() {
+    // Cerny trh a jeho zbozi: do 3 yd od obchodnika je sit presne ve vysce plosiny. Driv stal
+    // obchodnik na svahu skaly pred plosinou (arena 4, backlog 15).
+    let reach = t::MARKET_PAD - 5.9;
+    for shift in SHIFTS {
+        let mesh = Mesh::new(shift);
+        for k in 1..t::SLOTS {
+            let o = t::CO + f64::from(k) * t::step();
+            for i in -12..=12 {
+                for j in -12..=12 {
+                    let (df, dl) = (f64::from(i) * 0.25, f64::from(j) * 0.25);
+                    if df.hypot(dl) > reach {
+                        continue;
+                    }
+                    let (f, l) = (t::MARKET.0 + df, t::MARKET.1 + dl);
+                    let (x, y) = (
+                        t::CX + f * o.cos() - l * o.sin(),
+                        t::CY + f * o.sin() + l * o.cos(),
+                    );
+                    let h = mesh.height_at(x, y);
+                    assert!(
+                        (h - t::PLATEAU_H).abs() < 1e-9,
+                        "posun {shift}: vyklenek trhu areny {k} neni rovny ({f}, {l}): vyska {h}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn arena_grids_are_flat_on_the_terrain_mesh() {
     // Cela plocha mrizky vcetne krajnich car, po pul yardu: sit je vsude presne ve vysce plosiny.
     // Kontrola jen podle stredu trojuhelniku nestaci: trojuhelnik se stredem tesne za mrizkou do ni

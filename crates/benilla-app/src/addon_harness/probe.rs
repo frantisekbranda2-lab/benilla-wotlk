@@ -44,6 +44,13 @@ pub enum Step {
     Mouse(f32, f32),
     /// Advance one `OnUpdate` frame of `secs`; the answer is what the tick raised, or `no errors`.
     Tick(f32),
+    /// Hero Defense: fire an event with string arguments at every frame registered for it, as the
+    /// client does; the answer is what the handlers raised. The server's addon lines arrive as
+    /// `CHAT_MSG_ADDON` with `("HD", line, "WHISPER", sender)`, and some of the addon's listening
+    /// frames are unnamed, so Lua alone cannot reach them. Each argument is `(is a number, text)`:
+    /// the client hands some events numbers (`BAG_UPDATE`'s bag, `PLAYER_LEVEL_UP`'s level), which
+    /// the stock handlers compare with numbers.
+    Event(String, Vec<(bool, String)>),
 }
 
 /// Load `name` out of `root` the way the survey does, drive the session start, then run each
@@ -95,11 +102,45 @@ pub fn probe(root: &Path, name: &str, steps: &[Step]) -> Option<ProbeOutcome> {
         .iter()
         .map(|step| match step {
             Step::Eval(chunk) => {
-                let answer = script
+                let before = script.errors().len();
+                let mut answer = script
                     .eval::<String>(&wrapped(chunk))
                     // Only a syntax error in the chunk reaches here; `pcall` caught any raise.
                     .unwrap_or_else(|e| format!("SYNTAX: {e}"));
+                // Hero Defense: what handlers the interface itself ran raised meanwhile (a
+                // `Click()`, a `Show()`), which `pcall` never sees.
+                let raised: Vec<String> = script.errors().into_iter().skip(before).collect();
+                if !raised.is_empty() {
+                    answer.push_str(&format!("\n    RAISED: {}", raised.join("\n    RAISED: ")));
+                }
                 (chunk.clone(), answer)
+            }
+            Step::Event(name, args) => {
+                let before = script.errors().len();
+                script.fire_event(
+                    name,
+                    args.iter()
+                        .map(|(number, text)| match text.parse::<f64>() {
+                            Ok(n) if *number => benilla_ui::script::ScriptValue::Number(n),
+                            _ => benilla_ui::script::ScriptValue::Str(text.clone()),
+                        })
+                        .collect(),
+                );
+                let raised: Vec<String> = script.errors().into_iter().skip(before).collect();
+                (
+                    format!(
+                        "--event {name} {}",
+                        args.iter()
+                            .map(|(_, text)| text.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" | ")
+                    ),
+                    if raised.is_empty() {
+                        "= no errors".to_string()
+                    } else {
+                        format!("= RAISED: {}", raised.join("\n    RAISED: "))
+                    },
+                )
             }
             Step::Tick(secs) => {
                 let before = script.errors().len();

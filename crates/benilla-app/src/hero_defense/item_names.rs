@@ -1,5 +1,6 @@
 //! Hero Defense: nazvy modifikatoru itemu v popisku (enchanty instance itemu ze serveru,
 //! `core` `hd_items.cpp`). VYGENEROVANO: `node tools/items/gen_items.js` v `core`, needitovat rucne.
+//! Ve verzi pro WotLK: `node tools/data/gen_items.js <benilla-wotlk>` v modulu `mod-hero-defense`.
 //!
 //! Id enchantu: [`HD_ENCHANT_AFFIX`] + typ x 1000 + hodnota, uroven itemu [`HD_ENCHANT_TIER`] + tier.
 //! Klient je nema v `SpellItemEnchantment.dbc`, proto je ukazatel popisku dostane odsud.

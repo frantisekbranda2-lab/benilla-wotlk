@@ -869,7 +869,13 @@ pub(super) fn resolve_slot(
                 petitions?.tooltip_view(id as u32, guid, names, commands)
             })
             .flatten(),
-        texture: icon,
+        // Hero Defense: an item missing from `Item.dbc` (the game's own, 90200-91335) takes the
+        // template's display; the stock client would show the question mark.
+        texture: if icons.is_some_and(|i| i.item_dbc.contains_key(&entry)) {
+            icon
+        } else {
+            crate::ui_items::item_icon(icons, t.display_info_id)
+        },
         count,
         durability,
         quality: Some(t.quality),

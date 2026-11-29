@@ -1,6 +1,6 @@
 //! Hero Defense: prostredi herni plochy. Flora na skalach a kolem aren, drobnosti v arenach,
 //! povrch zeme (pisek, kaminky, zelen), louze na nadvori a rekvizity kolem nej (tabory, svatyne,
-//! ohnove kose u ramp).
+//! ohnove kose u ramp) a u postav serveru (tabor vykopavek u Game mastera, zbozi Cerneho trhu).
 //!
 //! Nic z toho neni v tabulce: rozmisteni se pocita z vyskoveho pole `hd_terrain` a z hashe
 //! polohy, takze je u vsech hracu a pri kazdem spusteni stejne a po zmene terenu se prepocita
@@ -19,7 +19,7 @@ use crate::hd_terrain as t;
 // ---- modely ----------------------------------------------------------------------------------
 
 /// Modely prostredi (Stranglethorn, Durotar, Feralas, Tanaris).
-pub(crate) const MODELS: [&str; 59] = [
+pub(crate) const MODELS: [&str; 64] = [
     "world\\azeroth\\stranglethorn\\passivedoodads\\detail\\strangleplant06.mdx", // 0
     "world\\azeroth\\stranglethorn\\passivedoodads\\detail\\strangleplant07.mdx",
     "world\\azeroth\\stranglethorn\\passivedoodads\\detail\\strangleplant08.mdx",
@@ -83,6 +83,13 @@ pub(crate) const MODELS: [&str; 59] = [
     "world\\azeroth\\stranglethorn\\passivedoodads\\trolldungeonpottery\\trolldungeonpottery01.mdx", // 56
     "world\\azeroth\\stranglethorn\\passivedoodads\\trolldungeonpottery\\trolldungeonpottery02.mdx",
     "world\\azeroth\\stranglethorn\\passivedoodads\\trolldungeonpottery\\trolldungeonpottery03.mdx",
+    // Tabor vykopavek u Game mastera (Explorers' League): stan, praporec, krumpac, lopata, kolecko;
+    // ohniste, bedny, sudy a pytle jsou vyse.
+    "world\\generic\\dwarf\\passive doodads\\excavationtents\\excavationtent01.mdx", // 59
+    "world\\generic\\dwarf\\passive doodads\\excavationbannerstands\\excavationbannerstand01.mdx",
+    "world\\generic\\human\\passive doodads\\weapons&armor\\2sidedpickaxe.mdx",
+    "world\\azeroth\\elwynn\\passivedoodads\\shovel\\shovel.mdx",
+    "world\\generic\\passivedoodads\\misc\\wheelbarrow\\caveminewheelbarrow01.mdx", // 63
 ];
 
 /// Palmy na nadvori: s uzkou korunou a nepresahujici meritko, at nezakryvaji vyhled shora.
@@ -251,16 +258,92 @@ fn arena_grid_at(x: f64, y: f64) -> Option<(i32, f64, f64)> {
 
 /// Kde server stavi postavy u kazde areny (`hd_defs.h`: trh `HD_MARKET_*`, zkusebni postava
 /// `HD_TESTER_ARENA_*`), mistne (od hradu, doleva). Do `NPC_CLEAR` yardu od nich nic neroste.
-const NPC_SPOTS: [(f64, f64); 2] = [(98.5, 14.0), (72.0, 10.0)];
+const NPC_SPOTS: [(f64, f64); 2] = [t::MARKET, (72.0, 10.0)];
 const NPC_CLEAR: f64 = 4.0;
 
+/// Game master stoji pred hradem mezi cestou bosse a cestou z areny 8 (server `hd_defs.h`:
+/// `HD_GAME_MASTER_DIST`, `HD_GAME_MASTER_ANGLE` od smeru hradu) a diva se od hradu ven, k hracum.
+/// Ve 12 yd stal v modelu hradu (backlog 14). Za nim, mezi nim a hradem, je tabor vykopavek
+/// (`DIG_SITE`); v nem nic neroste.
+const GM_DIST: f64 = 24.0;
+const GM_ANGLE: f64 = -0.349;
+/// Tabor vykopavek siaha od sveho stredu (4 yd za Game masterem, smerem k hradu) nejdal tolik yardu.
+const DIG_SITE_CLEAR: f64 = 10.0;
+
 fn near_npc_spot(x: f64, y: f64) -> bool {
-    (1..t::SLOTS).any(|k| {
-        let (f, l) = t::local(x, y, k);
-        NPC_SPOTS
-            .iter()
-            .any(|&(sf, sl)| (f - sf).hypot(l - sl) < NPC_CLEAR)
-    })
+    let theta = t::CO + GM_ANGLE;
+    let (gx, gy) = (
+        t::CX + (GM_DIST - 4.0) * theta.cos(),
+        t::CY + (GM_DIST - 4.0) * theta.sin(),
+    );
+    (x - gx).hypot(y - gy) < DIG_SITE_CLEAR
+        || (1..t::SLOTS).any(|k| {
+            let (f, l) = t::local(x, y, k);
+            NPC_SPOTS
+                .iter()
+                .any(|&(sf, sl)| (f - sf).hypot(l - sl) < NPC_CLEAR)
+        })
+}
+
+/// Rekvizita u postavy serveru: (model, od postavy ven od hradu yd, do strany proti smeru hodin yd,
+/// natoceni st., meritko). U Cerneho trhu je "ven" smer do areny a natoceni je vuci smeru k hradu,
+/// u tabora vykopavek vuci smeru ven (k hracum).
+type NpcPiece = (u8, f64, f64, f64, f32);
+
+/// Tabor vykopavek za Game masterem (mezi nim a hradem), otoceny k hracum: vzadu stan vchodem
+/// (s pristreskem) ke Game masterovi, pred vchodem ohniste, po stranach praporec, sud, lopata,
+/// krumpac, bedny a pytle, kolecko u boku stanu. Vejde se mezi cestu bosse a cestu z areny 8 (od osy
+/// cesty bosse aspon 4 yd, od cest nepratel aspon 3 yd) a nesaha do modelu hradu (stan nejbliz
+/// 14,5 yd od stredu, hrad ma polomer asi 12,4 yd). Model stanu ma vchod proti smeru svoji osy,
+/// proto natoceni 180 (snimek 29. 11.: s 0 mel vchod k hradu).
+const DIG_SITE: [NpcPiece; 10] = [
+    (59, -7.0, 0.0, 180.0, 0.85),
+    (30, -3.4, 0.0, 0.0, 1.0),
+    (60, -1.6, 2.4, 0.0, 1.0),
+    (33, -3.0, 2.8, 0.0, 0.9),
+    (62, -4.6, 2.2, 100.0, 1.0),
+    (61, -3.0, -1.6, 40.0, 1.0),
+    (31, -3.8, -2.6, 20.0, 0.8),
+    (32, -4.7, -1.6, 65.0, 0.7),
+    (63, -6.0, -3.3, 90.0, 1.0),
+    (34, -1.5, -3.0, -20.0, 1.0),
+];
+
+/// Zbozi Cerneho trhu za obchodnikem ve vyklenku (do 3 yd, kde je sit jiste rovna): bedny, sudy,
+/// pytle a pochoden.
+const MARKET_GOODS: [NpcPiece; 6] = [
+    (31, -1.6, 1.5, 15.0, 0.8),
+    (32, -2.0, 2.2, 50.0, 0.6),
+    (33, -1.4, -1.6, 0.0, 0.9),
+    (33, -2.1, -0.8, 0.0, 0.8),
+    (34, -0.4, 2.3, -30.0, 1.0),
+    (45, -2.3, 0.5, 0.0, 1.0),
+];
+
+/// Rekvizity u postav serveru ve svete: (model, x, y, natoceni st., meritko). Zbozi trhu je ve
+/// vsech osmi vyklencich, i kde obchodnik prave nestoji (arena bez hrace).
+fn npc_props() -> Vec<(u8, f64, f64, f64, f32)> {
+    let mut out = Vec::new();
+    let theta = t::CO + GM_ANGLE;
+    // Tabor je otoceny ven od hradu, k hracum (stan vchodem, praporec znakem).
+    let face = theta.to_degrees() + HEADING_OFFSET;
+    for &(model, out_yd, side, turn, scale) in &DIG_SITE {
+        let r = GM_DIST + out_yd;
+        let (x, y) = (
+            t::CX + r * theta.cos() - side * theta.sin(),
+            t::CY + r * theta.sin() + side * theta.cos(),
+        );
+        out.push((model, x, y, face + turn, scale));
+    }
+    for k in 1..t::SLOTS {
+        let o = t::CO + f64::from(k) * t::step();
+        let face = o.to_degrees() + 180.0 + HEADING_OFFSET;
+        for &(model, df, dl, turn, scale) in &MARKET_GOODS {
+            let (x, y) = world(t::MARKET.0 + df, t::MARKET.1 + dl, k);
+            out.push((model, x, y, face + turn, scale));
+        }
+    }
+    out
 }
 
 /// Bod lezi na rampe nebo v jejim usti.
@@ -565,6 +648,22 @@ impl Builder {
             scale,
             sink: 0.05 * scale,
             on_water,
+        });
+    }
+
+    /// Rekvizita u postavy serveru (`npc_props`): jako `put_prop`, ale smi stat blizko postavy, je
+    /// tam schvalne.
+    fn put_fixed(&mut self, model: u8, x: f64, y: f64, heading: f64, scale: f32) {
+        self.out.push(Flora {
+            model,
+            x: x as f32,
+            y: y as f32,
+            heading: heading.rem_euclid(360.0) as f32,
+            tilt_x: 0.0,
+            tilt_z: 0.0,
+            scale,
+            sink: 0.05 * scale,
+            on_water: false,
         });
     }
 
@@ -939,6 +1038,11 @@ fn place_cluster(b: &mut Builder, gap: usize, pieces: &[Piece]) {
 }
 
 fn build_courtyard(b: &mut Builder) {
+    // 7b) Tabor vykopavek u Game mastera a zbozi Cerneho trhu ve vyklencich aren.
+    for (model, x, y, heading, scale) in npc_props() {
+        b.put_fixed(model, x, y, heading, scale);
+    }
+
     // 8) Ohnove kose po stranach cesty ke kazde rampe.
     for k in 1..t::SLOTS {
         for side in [-8.5, 8.5] {
@@ -1134,9 +1238,19 @@ mod tests {
         assert!(inside >= 100, "v arenach jen {inside} drobnosti");
     }
 
+    /// Rekvizita u postavy serveru (`npc_props`): stoji schvalne u ni, plati pro ni vlastni test.
+    fn is_npc_prop(f: &Flora) -> bool {
+        npc_props()
+            .iter()
+            .any(|p| (p.1 as f32 - f.x).abs() < 0.01 && (p.2 as f32 - f.y).abs() < 0.01)
+    }
+
     #[test]
     fn courtyard_props_stand_clear_of_paths_and_npcs() {
-        let props: Vec<&Flora> = flora().iter().filter(|f| f.model >= FIRST_PROP).collect();
+        let props: Vec<&Flora> = flora()
+            .iter()
+            .filter(|f| f.model >= FIRST_PROP && !is_npc_prop(f))
+            .collect();
         println!("rekvizit na nadvori: {}", props.len());
         assert!(props.len() >= 80, "rekvizit jen {}", props.len());
         for f in props {
@@ -1179,10 +1293,54 @@ mod tests {
         for k in 1..t::SLOTS {
             for &(f, l) in &NPC_SPOTS {
                 let (x, y) = world(f, l, k);
-                for o in flora() {
+                for o in flora().iter().filter(|o| !is_npc_prop(o)) {
                     let d = (f64::from(o.x) - x).hypot(f64::from(o.y) - y);
                     assert!(d >= NPC_CLEAR - 0.01, "objekt {d} yd od postavy");
                 }
+            }
+        }
+        // U Game mastera roste jen tabor vykopavek.
+        let theta = t::CO + GM_ANGLE;
+        let (gx, gy) = (t::CX + GM_DIST * theta.cos(), t::CY + GM_DIST * theta.sin());
+        for o in flora().iter().filter(|o| !is_npc_prop(o)) {
+            let d = (f64::from(o.x) - gx).hypot(f64::from(o.y) - gy);
+            assert!(d >= NPC_CLEAR - 0.01, "objekt {d} yd od Game mastera");
+        }
+    }
+
+    #[test]
+    fn npc_props_keep_clear_of_npcs_and_paths() {
+        let theta = t::CO + GM_ANGLE;
+        let (gx, gy) = (t::CX + GM_DIST * theta.cos(), t::CY + GM_DIST * theta.sin());
+        let all = npc_props();
+        assert_eq!(all.len(), DIG_SITE.len() + MARKET_GOODS.len() * (t::SLOTS as usize - 1));
+        for &(model, x, y, _, _) in &all[..DIG_SITE.len()] {
+            // Tabor vykopavek: na nadvori, kus od Game mastera, za nim (blize hradu, ale ne v modelu
+            // hradu), mimo osu cesty bosse (boss je siroky) a mimo cary, kterymi jdou nepratele
+            // z ramp k hradu.
+            let (d, base) = t::walk_height(x, y);
+            assert!(d <= 0.0 && base == 0.0, "model {model} mimo nadvori");
+            assert!((x - gx).hypot(y - gy) >= 2.0, "model {model} v Game masterovi");
+            let r = t::distance(x, y);
+            assert!((14.5..GM_DIST).contains(&r), "model {model} {r} yd od hradu, ne za Game masterem");
+            let (_, l) = t::local(x, y, 0);
+            assert!(l.abs() >= 4.0, "model {model} {l} yd od osy cesty bosse");
+            for k in 1..t::SLOTS {
+                let (fw, l) = t::local(x, y, k);
+                assert!(fw <= 0.0 || l.abs() >= 3.0, "model {model} v ceste areny {k}");
+            }
+        }
+        for k in 1..t::SLOTS {
+            let (mx, my) = world(t::MARKET.0, t::MARKET.1, k);
+            for &(model, x, y, _, _) in all[DIG_SITE.len()..].iter() {
+                let d = (x - mx).hypot(y - my);
+                if d > 5.0 {
+                    continue; // zbozi jine areny
+                }
+                // Kus od obchodnika a ve vyklenku tam, kde je sit jiste rovna (`MARKET_PAD` - 5,9 yd).
+                assert!(d >= 1.4, "model {model} v obchodnikovi areny {k}");
+                assert!(d <= t::MARKET_PAD - 5.9, "model {model} {d} yd od obchodnika areny {k}");
+                assert_eq!(t::height(x, y), t::PLATEAU_H, "model {model} areny {k} mimo plosinu");
             }
         }
     }

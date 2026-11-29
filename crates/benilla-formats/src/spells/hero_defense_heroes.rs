@@ -1,6 +1,7 @@
 //! Hero Defense: kouzla hrdinu z knizek (nazvy, popisy, cena, cas, dosah, hodnoty efektu, bit rodiny).
 //!
-//! VYGENEROVANO z `core/tools/heroes/spells.csv` (`node tools/heroes/gen_spells.js`), rucne neupravovat.
+//! VYGENEROVANO z `tools/data/spells.csv` modulu mod-hero-defense (`node tools/data/gen_spells.js` a pak
+//! `node tools/prevod/gen_hero_spells.js`, ktery dosadi masku rodiny), rucne neupravovat.
 //! Server ma stejna cisla v `core/sql/hero_defense/hero_defense_hero_spells.sql`.
 
 use std::collections::HashMap;
@@ -37,6 +38,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -67,6 +69,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -97,6 +100,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -126,6 +130,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -156,6 +161,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -186,6 +192,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -217,6 +224,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -247,6 +255,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -277,6 +286,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -307,6 +317,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -337,6 +348,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -365,6 +377,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -394,6 +407,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -425,6 +439,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -456,6 +471,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -486,6 +502,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -516,6 +533,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -550,6 +568,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -593,6 +612,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -636,6 +656,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -666,6 +687,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -696,6 +718,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -731,6 +754,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -763,6 +787,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -797,6 +822,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -827,6 +853,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -858,6 +885,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -888,6 +916,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -918,6 +947,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -952,6 +982,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -985,6 +1016,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1015,6 +1047,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1047,6 +1080,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1078,6 +1112,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1108,6 +1143,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1138,6 +1174,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1170,6 +1207,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1201,6 +1239,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1231,6 +1270,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1263,6 +1303,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1297,6 +1338,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1335,6 +1377,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1365,6 +1408,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1397,6 +1441,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1427,6 +1472,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1458,6 +1504,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1488,6 +1535,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1521,6 +1569,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1555,6 +1604,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1591,6 +1641,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1628,6 +1679,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1660,6 +1712,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1694,6 +1747,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1726,6 +1780,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1759,6 +1814,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1792,6 +1848,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1825,6 +1882,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
@@ -1859,6 +1917,7 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
         s.effect_dice_per_level = [0; 3];
         s.reagents = [(0, 0); 8];
         s.totems = [0; 2];
+        s.totem_categories = [0; 2];
         s.equipped_item_class = -1;
         s.equipped_item_subclass_mask = 0;
         s.equipped_item_inventory_type_mask = 0;
