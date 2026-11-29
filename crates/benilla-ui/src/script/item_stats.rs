@@ -1591,7 +1591,7 @@ mod quality_color_tests {
             (3, "|cff0070dd"),
             (4, "|cffa335ee"),
             (5, "|cffff8000"),
-            (6, "|cffe6cc80"),
+            (6, "|cffff2020"), // Hero Defense: red (item_link.rs)
             (7, "|cffe6cc80"),
         ] {
             assert_eq!(hex(q), want, "quality {q}");

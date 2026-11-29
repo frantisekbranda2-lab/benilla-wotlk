@@ -1031,7 +1031,9 @@ pub(crate) fn setup_entities(
     // `SpellItemEnchantment`: the enchant glow and the tooltip's enchant line; `GemProperties`:
     // the socketed gems' colours.
     match benilla_formats::load_enchant_catalog(&mut chain) {
-        Ok(enchants) => {
+        Ok(mut enchants) => {
+            // Hero Defense: item modifiers rolled per instance (`hero_defense/item_names.rs`).
+            enchants.add_names(crate::hero_defense::item_names::hd_enchant_names());
             let gems = benilla_formats::load_gem_properties(&mut chain).unwrap_or_else(|e| {
                 warn!("gem properties unavailable: no socket bonus matches: {e:#}");
                 Default::default()

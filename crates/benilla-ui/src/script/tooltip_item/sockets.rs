@@ -252,6 +252,21 @@ pub(super) fn socket_lines(
     for slot in 0..ENCHANT_SLOTS {
         let socket = slot.checked_sub(2).filter(|&s| s <= 2).map(usize::from);
         let current = enchants.iter().find(|e| e.slot == slot);
+        // Hero Defense: an item modifier the server rolls onto each instance (enchant ids no
+        // `SpellItemEnchantment` row carries: the tier line 39000s, the affixes 40000 and up,
+        // server `hd_items.cpp`) is a plain line whichever slot it sits in, the tier blue and
+        // the affixes green; never a gem, a socket bonus or the prismatic enchant.
+        if let Some(e) = current.filter(|e| e.id >= HD_TIER_ENCHANT_FIRST) {
+            if !e.name.is_empty() {
+                let color = if e.id >= HD_AFFIX_ENCHANT_FIRST {
+                    GREEN
+                } else {
+                    HD_TIER_BLUE
+                };
+                append_line(lua, this, (e.name.clone(), color), None, false)?;
+            }
+            continue;
+        }
         // The socket preview (`0x6277f0`): a placed gem's enchant stands in its socket, and a
         // socket left empty prints nothing.
         let swapped;

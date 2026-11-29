@@ -351,6 +351,9 @@ pub struct ModelState {
     /// `PlayerModel:SetCreature`'s creature entry (`0x597960`), drawn from its cached record's
     /// display; `SetUnit`, `SetModel` and `ClearModel` drop it.
     pub creature: Option<u32>,
+    /// Hero Defense: `PlayerModel:SetDisplayInfo`'s creature display (`CreatureDisplayInfo.dbc`),
+    /// drawn as is; `SetUnit` and `SetCreature` drop it.
+    pub display: Option<u32>,
     /// The last `SetSequence` id (`[bone0 block + 0xf8]`); what plays is [`Self::armed`].
     pub sequence: i32,
     /// The pane's own scene clock in ms: its `OnUpdate` adds `trunc(elapsed · 1000)` only while
@@ -465,6 +468,7 @@ impl Default for ModelState {
             path: None,
             unit: None,
             creature: None,
+            display: None,
             sequence: 0,
             clock_ms: 0,
             armed: None,

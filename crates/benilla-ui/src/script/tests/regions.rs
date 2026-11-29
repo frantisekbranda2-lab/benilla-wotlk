@@ -687,9 +687,10 @@ fn set_texture_ignores_arguments_past_the_path_like_the_client_does() {
 }
 
 /// A gradient fills the texture slot the colour form fills, so a gradient-only region paints;
-/// both stops are stored, and the quad paints their midpoint, not the gradient.
+/// both stops are stored, and the region paints as bands from the first stop to the second
+/// (Hero Defense; the stock client painted the midpoint).
 #[test]
-fn a_gradient_is_stored_whole_and_painted_as_its_midpoint() {
+fn a_gradient_is_stored_whole_and_painted_as_bands() {
     let mut s = script();
     s.run(
         r#"
@@ -705,28 +706,37 @@ fn a_gradient_is_stored_whole_and_painted_as_its_midpoint() {
     .expect("SetGradientAlpha must exist and accept the client's argument shape");
 
     s.resolve();
-    let painted = s.extract().iter().any(|q| {
-        matches!(&q.content, crate::script::QuadContent::Texture { color: Some(c), .. }
-            // midpoint of alpha 0.0 and 0.5
-            if (c[3] - 0.25).abs() < 1e-6 && c[0] == 1.0)
-    });
+    // Bottom to top: the alpha climbs from the first stop (0) to the second (0.5).
+    let bands: Vec<(f32, f32)> = s
+        .extract()
+        .iter()
+        .filter_map(|q| match (&q.content, q.rect) {
+            (crate::script::QuadContent::Texture { color: Some(c), .. }, Some(r)) => {
+                Some((r.bottom, c[3]))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bands.len(), 16, "a gradient-only region must paint, as 16 bands");
     assert!(
-        painted,
-        "a region carrying only a gradient must paint, at the midpoint of its two stops"
+        bands.windows(2).all(|w| w[0].0 < w[1].0 && w[0].1 < w[1].1),
+        "the bands stack bottom to top with rising alpha: {bands:?}"
     );
+    assert!(bands[0].1 > 0.0 && bands[15].1 < 0.5);
 
     // Any orientation token but "VERTICAL" is horizontal.
     s.run("t:SetGradient('HORIZONTAL', 1, 0, 0, 0, 0, 1)")
         .expect("SetGradient takes six colour arguments and no alpha");
     s.resolve();
-    let mid = s.extract().iter().find_map(|q| match &q.content {
+    let first = s.extract().iter().find_map(|q| match &q.content {
         crate::script::QuadContent::Texture { color: Some(c), .. } => Some(*c),
         _ => None,
     });
+    // The leftmost of 16 bands: 1/32 of the way from red to blue.
     assert_eq!(
-        mid.map(|c| [c[0], c[1], c[2], c[3]]),
-        Some([0.5, 0.0, 0.5, 1.0]),
-        "SetGradient's stops are opaque, so the midpoint alpha is 1"
+        first.map(|c| [c[0], c[1], c[2], c[3]]),
+        Some([0.96875, 0.0, 0.03125, 1.0]),
+        "SetGradient's stops are opaque, and the bands run left to right"
     );
 }
 

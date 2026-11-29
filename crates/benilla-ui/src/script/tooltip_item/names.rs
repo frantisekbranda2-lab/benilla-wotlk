@@ -12,7 +12,8 @@ pub(super) const QUALITY_RGB: [[f32; 3]; 7] = [
     [0.0, 0.439, 0.867],   // 3 Rare
     [0.639, 0.208, 0.933], // 4 Epic
     [1.0, 0.502, 0.0],     // 5 Legendary
-    [0.902, 0.8, 0.502],   // 6 Artifact
+    // Hero Defense: red (ff2020) for the card reroll token; the reference has e6cc80.
+    [1.0, 0.125, 0.125],   // 6 Artifact
 ];
 
 // The tooltip colours: white ffffffff, red ffff2020, green ff00ff00, gold ffffd200, gray ff808080.

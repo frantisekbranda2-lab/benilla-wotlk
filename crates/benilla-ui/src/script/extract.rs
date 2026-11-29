@@ -443,9 +443,47 @@ fn extract_one(
                     wrap,
                 }
             } else {
+                // Hero Defense: a two-stop gradient draws as bands, each one tint (a quad has
+                // one). The reference writes the gradient into the four vertex colours, which
+                // modulate the texel, a solid fill's included.
+                let banded = data
+                    .gradient
+                    .filter(|g| g.start != g.end)
+                    .filter(|_| data.portrait_unit.is_none() && data.rotation == 0.0)
+                    .filter(|_| !data.circular);
+                if let (Some(g), Some(r)) = (banded, rect) {
+                    let has_path = data.texture.is_some();
+                    let scale = owner_frame.map(|f| f.effective_scale).unwrap_or(1.0);
+                    for (band, uv, tint) in gradient_bands(r, data.tex_coords, g) {
+                        let tint = match data.fill {
+                            Some(f) => [f[0] * tint[0], f[1] * tint[1], f[2] * tint[2], f[3] * tint[3]],
+                            None => tint,
+                        };
+                        out.push(ExtractedQuad {
+                            target,
+                            z: zkey.raw(),
+                            rect: Some(band),
+                            alpha,
+                            content: QuadContent::Texture {
+                                path: data.texture.clone(),
+                                color: texture_color(Some(tint), data.vertex_color),
+                                additive: data.blend == crate::script::BlendMode::Add,
+                                tex_coords: uv,
+                                wrap: data.wrap,
+                                circular: false,
+                                portrait_unit: None,
+                                rotation: 0.0,
+                                desaturated: data.desaturated && has_path,
+                            },
+                            clip,
+                            scale,
+                        });
+                    }
+                    return;
+                }
                 // The draw gate is the texture slot, never the colour (empty `+0xcc` emits
                 // nothing); a vertex colour alone is a tint. A gradient fills the texture slot, so
-                // it draws, at its midpoint since a quad has one tint.
+                // it draws; one with equal stops, or one the bands above skip, at its midpoint.
                 let fill = data.fill.or_else(|| data.gradient.map(|g| g.midpoint()));
                 let has_path = data.texture.is_some();
                 let has_texture = has_path || fill.is_some();
@@ -510,6 +548,67 @@ fn extract_one(
             out,
         );
     }
+}
+
+/// Hero Defense: how many strips a gradient region is cut into along its axis.
+const GRADIENT_BANDS: usize = 16;
+
+/// Hero Defense: a gradient region cut into [`GRADIENT_BANDS`] strips along its axis, each with
+/// its share of the UVs and the gradient's colour at its middle. Horizontal runs left to right,
+/// vertical bottom to top, as the stops are given.
+fn gradient_bands(
+    r: Rect,
+    uv: Option<TexCoords>,
+    g: super::Gradient,
+) -> impl Iterator<Item = (Rect, Option<TexCoords>, [f32; 4])> {
+    fn mix(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
+        [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+    }
+    (0..GRADIENT_BANDS).map(move |i| {
+        let t0 = i as f32 / GRADIENT_BANDS as f32;
+        let t1 = (i + 1) as f32 / GRADIENT_BANDS as f32;
+        let mid = (t0 + t1) / 2.0;
+        let mut tint = [0.0; 4];
+        for (c, chan) in tint.iter_mut().enumerate() {
+            *chan = g.start[c] + (g.end[c] - g.start[c]) * mid;
+        }
+        let band = if g.vertical {
+            Rect::new(
+                r.bottom + r.height() * t0,
+                r.left,
+                r.bottom + r.height() * t1,
+                r.right,
+            )
+        } else {
+            Rect::new(
+                r.bottom,
+                r.left + r.width() * t0,
+                r.top,
+                r.left + r.width() * t1,
+            )
+        };
+        let uv = match uv.unwrap_or(TexCoords::Rect([0.0, 1.0, 0.0, 1.0])) {
+            TexCoords::Rect([l, rt, t, b]) if g.vertical => {
+                TexCoords::Rect([l, rt, b + (t - b) * t1, b + (t - b) * t0])
+            }
+            TexCoords::Rect([l, rt, t, b]) => {
+                TexCoords::Rect([l + (rt - l) * t0, l + (rt - l) * t1, t, b])
+            }
+            TexCoords::Corners([tl, tr, br, bl]) if g.vertical => TexCoords::Corners([
+                mix(bl, tl, t1),
+                mix(br, tr, t1),
+                mix(br, tr, t0),
+                mix(bl, tl, t0),
+            ]),
+            TexCoords::Corners([tl, tr, br, bl]) => TexCoords::Corners([
+                mix(tl, tr, t0),
+                mix(tl, tr, t1),
+                mix(bl, br, t1),
+                mix(bl, br, t0),
+            ]),
+        };
+        (band, Some(uv), tint)
+    })
 }
 
 /// The colour a Texture region draws with: texel × vertex colour per channel, alpha included (the

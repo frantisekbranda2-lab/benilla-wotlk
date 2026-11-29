@@ -107,7 +107,10 @@ const COMPANION_SLOT: &str = "companion";
 /// stock file (`PaperDollFrame.xml`, `TabardFrame.xml`, `PetPaperDollFrame.xml`,
 /// `InspectPaperDollFrame.xml`, `PetStable.xml`, `DressUpFrame.xml`,
 /// `Blizzard_AuctionDressUp.xml`). A pane not in this table draws nothing.
-const MODEL_PANE_BOOTHS: [(&str, &str); 8] = [
+const MODEL_PANE_BOOTHS: [(&str, &str); 9] = [
+    // Hero Defense: the wave banner's enemy model borrows the companion page's booth (the game
+    // has no companion page); `ui_companion::feed_companion_booth` points it at the display.
+    ("HeroDefenseNoticeModel", COMPANION_SLOT),
     ("CharacterModelFrame", PAPERDOLL_SLOT),
     // The tabard designer's pane: the paper doll's bake, wearing the design under preview.
     ("TabardModel", PAPERDOLL_SLOT),

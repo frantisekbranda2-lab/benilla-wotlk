@@ -553,6 +553,7 @@ pub(super) fn install_player_model(lua: &Lua) -> mlua::Result<()> {
                 m.unit = unit;
                 m.path = None;
                 m.creature = None;
+                m.display = None;
             })?;
             // A dress-up pane rebuilds from the unit's live model, dropping try-ons.
             super::dressup::redress_if_dressup(lua, &this)
@@ -569,6 +570,7 @@ pub(super) fn install_player_model(lua: &Lua) -> mlua::Result<()> {
                 m.unit = None;
                 m.path = None;
                 m.creature = u32::try_from(id).ok().filter(|&id| id != 0);
+                m.display = None;
             })
         })?,
     )?;
@@ -596,9 +598,23 @@ pub(super) fn install_player_model(lua: &Lua) -> mlua::Result<()> {
         })?,
     )?;
 
-    // PREVOD (Hero Defense): `SetDisplayInfo(displayID)`, kterou addon HeroDefense kresli model
-    // nepritele v banneru ohlaseni vlny, tu zatim neni (3.3.5a ji nema; ve verzi 1.12 ji mel nas
-    // klient jako `Model::set_pane_display`). Addon se bez ni obejde: model vynecha a text vystredi.
+    // Hero Defense: `SetDisplayInfo(displayID)` shows a creature by its `CreatureDisplayInfo.dbc`
+    // id (3.3.5a has no such method; later clients do, and our 1.12 client had it). The addon's
+    // wave banner draws the enemy with it; 0 empties the pane. The host resolves the display at
+    // render ([`crate::widget::ModelState::display`]).
+    m.set(
+        "SetDisplayInfo",
+        lua.create_function(|lua, (this, id): (Table, Value)| {
+            let id =
+                super::binding_abi::number_arg(lua, id, "Usage: SetDisplayInfo(displayID)")?;
+            with_model(lua, &this, |m| {
+                m.unit = None;
+                m.path = None;
+                m.creature = None;
+                m.display = u32::try_from(id).ok().filter(|&id| id != 0);
+            })
+        })?,
+    )?;
 
     lua.set_named_registry_value(REG_PLAYERMODEL_METHODS, m)
 }

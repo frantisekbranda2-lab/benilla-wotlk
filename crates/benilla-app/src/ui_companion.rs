@@ -702,15 +702,24 @@ fn feed_companion_booth(
     let Some(script) = script.turn() else {
         return;
     };
+    // Hero Defense: the wave banner's enemy model (`HeroDefenseNoticeModel`, `SetDisplayInfo`)
+    // borrows this booth while it is shown.
+    let hd = script
+        .shown_model_pane("HeroDefenseNoticeModel")
+        .and_then(|_| script.model_pane("HeroDefenseNoticeModel"))
+        .filter(|m| m.display.is_some());
     let pane = script.model_pane("CompanionModelFrame");
-    let yaw = pane.as_ref().map_or(0.61, |m| m.facing);
-    let display = pane.and_then(|m| m.creature).and_then(|entry| {
-        let record = names.creature_record(entry);
-        if record.is_none() {
-            names.resolve_creature(entry, 0, &commands);
-        }
-        record.map(|r| r.display_id).filter(|&d| d != 0)
-    });
+    let yaw = hd.as_ref().or(pane.as_ref()).map_or(0.61, |m| m.facing);
+    let display = match hd {
+        Some(m) => m.display,
+        None => pane.and_then(|m| m.creature).and_then(|entry| {
+            let record = names.creature_record(entry);
+            if record.is_none() {
+                names.resolve_creature(entry, 0, &commands);
+            }
+            record.map(|r| r.display_id).filter(|&d| d != 0)
+        }),
+    };
     if booth.yaw != yaw {
         booth.yaw = yaw;
     }

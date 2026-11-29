@@ -349,6 +349,14 @@ pub(crate) fn owned_by_active_player<'a>(
     if source == me {
         return Some(DamageSource::Player);
     }
+    // Hero Defense: the player's built units float nothing, their damage is the meter's; only the
+    // hero and a real pet or summon do.
+    if store_of(source)
+        .and_then(|s| s.0.object_entry())
+        .is_some_and(crate::hero_defense::is_tower_unit)
+    {
+        return None;
+    }
     let owner = store_of(source)
         .filter(|s| s.is_unit())
         .and_then(charmer_or_creator)?;

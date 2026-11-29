@@ -11,7 +11,9 @@ pub(super) const QUALITY_COLORS: [(u8, u8, u8, &str); 8] = [
     (0x00, 0x70, 0xdd, "|cff0070dd"), // 3 Rare
     (0xa3, 0x35, 0xee, "|cffa335ee"), // 4 Epic
     (0xff, 0x80, 0x00, "|cffff8000"), // 5 Legendary
-    (0xe6, 0xcc, 0x80, "|cffe6cc80"), // 6 Artifact
+    // Hero Defense: red, for the card reroll token (1.12 changelog 120); the reference has
+    // `e6cc80` here, which no Hero Defense item uses.
+    (0xff, 0x20, 0x20, "|cffff2020"), // 6 Artifact
     (0xe6, 0xcc, 0x80, "|cffe6cc80"), // 7 Heirloom
 ];
 
