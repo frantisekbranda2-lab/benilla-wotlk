@@ -136,6 +136,37 @@ fn mount_order(layout: &ArchiveLayout, files: &[String], locale: &str) -> Result
     Ok(order)
 }
 
+/// Development aid for a trimmed install (Hero Defense `tools/klient`): with `$WOW_READ_TRACE` set
+/// to a file path, every name the chain is asked for is appended to that file once per run,
+/// upper-cased with `\` separators, prefixed `+` when an archive holds it and `-` when none does.
+/// The `-` names a full install has are the files a trimmed one lacks.
+fn trace_lookup(name: &str, found: bool) {
+    use std::io::Write;
+    use std::sync::{Mutex, OnceLock};
+    type Trace = Mutex<(HashSet<String>, std::fs::File)>;
+    static TRACE: OnceLock<Option<Trace>> = OnceLock::new();
+    let Some(trace) = TRACE.get_or_init(|| {
+        let path = std::env::var_os("WOW_READ_TRACE")?;
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .ok()?;
+        Some(Mutex::new((HashSet::new(), file)))
+    }) else {
+        return;
+    };
+    let line = format!(
+        "{}{}",
+        if found { '+' } else { '-' },
+        name.replace('/', "\\").to_ascii_uppercase()
+    );
+    let mut trace = trace.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if trace.0.insert(line.clone()) {
+        let _ = writeln!(trace.1, "{line}");
+    }
+}
+
 /// The names in `dir` of the entries that are files (`want_files`) or folders, sorted, as
 /// `read_dir` order is arbitrary and case-variant ties must resolve deterministically.
 fn list(dir: &Path, want_files: bool) -> Result<Vec<String>> {
@@ -236,7 +267,9 @@ impl Chain {
     /// The highest-priority archive with an entry for `name`, a delete marker included, as a
     /// tombstone shadows every lower copy: check [`Archive::is_delete_marker`] for a readable file.
     fn resolve(&self, name: &str) -> Option<&Archive> {
-        self.archives.iter().rev().find(|a| a.contains(name))
+        let found = self.archives.iter().rev().find(|a| a.contains(name));
+        trace_lookup(name, found.is_some());
+        found
     }
 
     /// The mounted archives' paths, lowest priority first.

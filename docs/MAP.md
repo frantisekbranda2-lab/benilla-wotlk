@@ -665,6 +665,7 @@
 - `WOW_PROBE_UNCAP` — benilla-app/src/capture/mod.rs
 - `WOW_PROBE_VENDOR_SWAP` — benilla-app/src/dev.rs
 - `WOW_PROBE_VSYNC` — benilla-app/src/capture/mod.rs
+- `WOW_READ_TRACE` — benilla-formats/src/chain.rs
 - `WOW_REALM_SMOKE` — benilla-app/src/dev.rs
 - `WOW_REFUSE_LOGIN` — benilla-app/src/net/io.rs
 - `WOW_REMOTE_FLAT` — benilla-app/src/net/motion/remote.rs
