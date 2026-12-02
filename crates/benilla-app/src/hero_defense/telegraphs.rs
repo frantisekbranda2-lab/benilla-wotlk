@@ -10,6 +10,9 @@
 //!   `S`: uder do zeme (prach, tlakova vlna, otres kamery) na konci plneni; `F`: plameny v obrazci,
 //!   dokud trva (plamenomet); `D`: ohen po celem obrazci na konci plneni (dech draka); `N`: mina na
 //!   zemi, dokud obrazec trva; `X`: vybuch hned (mina); `P`: ohen na zemi, dokud trva (louze).
+//!   Tytez efekty v jinem vzhledu ([`Theme`]): `G` jako `R` s pekelnou ohnivou kouli a `E` jako `F`
+//!   s pekelnymi plameny (Fel Reaver), `I` jako `D` s ledem a `C` jako `P` se zmrzlou zemi
+//!   (Sindragosa).
 //! - `TGX;id`: zrusit obrazec (0 = vsechny).
 //! - `TM;guid;ms`: velka cervena sipka nad jednotkou (guid hexadecimalne), 0 = pryc.
 //! - `HFX;G;x;y;z;ms;polomer`: rotujici gleva jednotky Rotujici gleva (`hd_tower.cpp` `AddZone`):
@@ -94,6 +97,17 @@ const POOL_FIRE: &str = "Spells\\Immolate_State_Base.mdx";
 const POOL_RING: usize = 5;
 const POOL_SCALE: f32 = 1.4;
 
+/// Pekelny ohen (vzhled [`Theme::Fel`]): strela a vybuch salvy (efekt `G`), plameny (efekt `E`).
+const FEL_BOMB_MODEL: &str = "Spells\\Fel_Fireball_Missile_High.mdx";
+const FEL_BOMB_SCALE: f32 = 2.5;
+const FEL_BLAST: &str = "Spells\\Xplosion_Fel_Impact.mdx";
+const FEL_BLAST_SCALE: f32 = 2.0;
+const FEL_FLAME: &str = "Spells\\Fel_FlameStrikeSmall_Impact_Base.mdx";
+/// Led (vzhled [`Theme::Ice`]): ledove vybuchy na konci plneni (efekt `I`), zmrzla zem (efekt `C`).
+const ICE_BURST: &str = "Spells\\Xplosion_Frost_Impact.mdx";
+const ICE_BURST_SCALE: f32 = 2.0;
+const ICE_POOL: &str = "Spells\\Frost_Nova_state.mdx";
+
 /// Rotujici gleva (`HFX;G`): ostri vrhace glevy nocnich elfu lezi v modelu naplocho, stred
 /// (WoW souradnice modelu) a polomer z ohranicujiciho kvadru vrcholu; zvetsi se na polomer plochy.
 const GLAIVE_MODEL: &str =
@@ -138,6 +152,57 @@ enum Fx {
     Pool,
 }
 
+/// Vzhled efektu: ohen a prach, pekelny (zeleny) ohen, led. Modely pro dvojice, ktere server
+/// neposila, jsou ty ohnive.
+#[derive(Clone, Copy, PartialEq)]
+enum Theme {
+    Fire,
+    Fel,
+    Ice,
+}
+
+impl Theme {
+    /// Padajici strela (efekt `R`, `G`): model a velikost.
+    fn bomb(self) -> (&'static str, f32) {
+        match self {
+            Theme::Fel => (FEL_BOMB_MODEL, FEL_BOMB_SCALE),
+            _ => (ROCKET_MODEL, ROCKET_SCALE),
+        }
+    }
+
+    /// Vybuch strely po dopadu: model a nasobek velikosti.
+    fn bomb_blast(self) -> (&'static str, f32) {
+        match self {
+            Theme::Fel => (FEL_BLAST, FEL_BLAST_SCALE),
+            _ => (BOMB_BLAST, 1.0),
+        }
+    }
+
+    /// Maly vybuch v obrazci, dokud trva (efekt `F`, `E`).
+    fn flame(self) -> &'static str {
+        match self {
+            Theme::Fel => FEL_FLAME,
+            _ => FLAME,
+        }
+    }
+
+    /// Vybuchy po celem obrazci na konci plneni (efekt `D`, `I`): model a velikost.
+    fn burst(self) -> (&'static str, f32) {
+        match self {
+            Theme::Ice => (ICE_BURST, ICE_BURST_SCALE),
+            _ => (BURST, 1.0),
+        }
+    }
+
+    /// Louze, dokud obrazec trva (efekt `P`, `C`).
+    fn pool(self) -> &'static str {
+        match self {
+            Theme::Ice => ICE_POOL,
+            _ => POOL_FIRE,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Shape {
     Circle,
@@ -160,6 +225,7 @@ struct Telegraph {
     fill: bool,
     color: [f32; 3],
     fx: Fx,
+    theme: Theme,
     /// Padajici balvan nebo bomba (efekt `B`, `R`), dokud nedopadne; mina (`N`).
     boulder: Option<Entity>,
     /// Ohen louze (efekt `P`), dokud obrazec trva.
@@ -253,16 +319,20 @@ impl Telegraphs {
         else {
             return;
         };
-        let fx = match rest.first().map(|s| s.trim()) {
-            Some("B") => Fx::Boulder,
-            Some("R") => Fx::Rocket,
-            Some("S") => Fx::Slam,
-            Some("F") => Fx::Flame,
-            Some("D") => Fx::Burst,
-            Some("N") => Fx::Mine,
-            Some("X") => Fx::Blast,
-            Some("P") => Fx::Pool,
-            _ => Fx::None,
+        let (fx, theme) = match rest.first().map(|s| s.trim()) {
+            Some("B") => (Fx::Boulder, Theme::Fire),
+            Some("R") => (Fx::Rocket, Theme::Fire),
+            Some("G") => (Fx::Rocket, Theme::Fel),
+            Some("S") => (Fx::Slam, Theme::Fire),
+            Some("F") => (Fx::Flame, Theme::Fire),
+            Some("E") => (Fx::Flame, Theme::Fel),
+            Some("D") => (Fx::Burst, Theme::Fire),
+            Some("I") => (Fx::Burst, Theme::Ice),
+            Some("N") => (Fx::Mine, Theme::Fire),
+            Some("X") => (Fx::Blast, Theme::Fire),
+            Some("P") => (Fx::Pool, Theme::Fire),
+            Some("C") => (Fx::Pool, Theme::Ice),
+            _ => (Fx::None, Theme::Fire),
         };
         let num = |s: &str| s.trim().parse::<f32>().ok();
         let (
@@ -320,6 +390,7 @@ impl Telegraphs {
                 fill: fill.trim() == "1",
                 color: if color.trim() == "R" { RED } else { ORANGE },
                 fx,
+                theme,
                 boulder,
                 extra,
                 fired,
@@ -747,9 +818,10 @@ fn telegraph_fx(
                 continue;
             }
             Fx::Pool if t.extra.is_empty() => {
+                let model = t.theme.pool();
                 t.extra.push(spawn_world_fx(
                     &mut commands,
-                    POOL_FIRE,
+                    model,
                     pool_tf(t.at, t.radius),
                     true,
                 ));
@@ -758,7 +830,7 @@ fn telegraph_fx(
                     let at = t.at + Vec3::new(a.cos(), 0.0, a.sin()) * t.radius * 0.6;
                     t.extra.push(spawn_world_fx(
                         &mut commands,
-                        POOL_FIRE,
+                        model,
                         pool_tf(at, t.radius * 0.6),
                         true,
                     ));
@@ -771,7 +843,7 @@ fn telegraph_fx(
                     t.timer += FLAME_EVERY;
                     let tf = Transform::from_translation(random_point(t))
                         .with_scale(Vec3::splat(FLAME_SCALE));
-                    spawn_world_fx(&mut commands, FLAME, tf, false);
+                    spawn_world_fx(&mut commands, t.theme.flame(), tf, false);
                 }
                 continue;
             }
@@ -804,9 +876,11 @@ fn telegraph_fx(
                 t.fired = true;
                 let area = shape_area(t);
                 let n = ((area / BURST_AREA) as usize).clamp(4, BURST_MAX);
+                let (model, scale) = t.theme.burst();
                 for _ in 0..n {
-                    let tf = Transform::from_translation(random_point(t));
-                    spawn_world_fx(&mut commands, BURST, tf, false);
+                    let tf = Transform::from_translation(random_point(t))
+                        .with_scale(Vec3::splat(scale));
+                    spawn_world_fx(&mut commands, model, tf, false);
                 }
                 shakes.write(PresetShake {
                     id: BURST_SHAKE,
@@ -835,7 +909,7 @@ fn telegraph_fx(
                     }
                     None => {
                         let (model, scale) = if rocket {
-                            (ROCKET_MODEL, ROCKET_SCALE)
+                            t.theme.bomb()
                         } else {
                             (BOULDER_MODEL, BOULDER_SCALE)
                         };
@@ -854,10 +928,15 @@ fn telegraph_fx(
                     }
                 }
                 let size = (t.radius / 5.0).max(0.6);
+                let (blast, grow) = if rocket {
+                    t.theme.bomb_blast()
+                } else {
+                    (ROCK_IMPACT, 1.0)
+                };
                 spawn_world_fx(
                     &mut commands,
-                    if rocket { BOMB_BLAST } else { ROCK_IMPACT },
-                    Transform::from_translation(t.at).with_scale(Vec3::splat(size)),
+                    blast,
+                    Transform::from_translation(t.at).with_scale(Vec3::splat(size * grow)),
                     false,
                 );
                 spawn_world_fx(
@@ -907,7 +986,7 @@ fn telegraph_fx(
     }
 }
 
-/// Ohen louze: model vuci polomeru.
+/// Ohen nebo led louze: model vuci polomeru.
 fn pool_tf(at: Vec3, radius: f32) -> Transform {
     Transform::from_translation(at).with_scale(Vec3::splat((radius * 0.5).max(1.0) * POOL_SCALE))
 }

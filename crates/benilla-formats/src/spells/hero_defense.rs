@@ -130,11 +130,44 @@ pub(super) fn apply(spells: &mut HashMap<u32, SpellDisplay>) {
 
     // Kouzla hrdinu (vygenerovana z core/tools/heroes/spells.csv).
     super::hero_defense_heroes::apply(spells);
+
+    // Hezci efekty z 3.3.5a pro kouzla hrdinu, ktera vlastni efekt nemaji nebo maji jen obecny.
+    for (id, visual) in HD_SPELL_VISUALS {
+        if let Some(spell) = spells.get_mut(&id) {
+            spell.visual = visual;
+        }
+    }
+
+    // Stit zeme Shamana (Earth Shield): server z kouzla dela neskodnou auru (hd_spells.cpp,
+    // HD_VISUAL_AURAS), pohlcovani pocita sam. Popisek aury proto neslibuje leceni z Spell.dbc.
+    if let Some(spell) = spells.get_mut(&HD_EARTH_SHIELD_AURA) {
+        spell.rank = None;
+        spell.effect_apply_aura[0] = 4;
+        spell.description = Some("Stit ze zeme: pohlcuje poskozeni.".to_string());
+        spell.aura_description = Some("Stit ze zeme: pohlcuje poskozeni.".to_string());
+    }
 }
 
-/// Rychlost strel vezi (yd/s): Axe Flurry, sekery Watch Tower a glevy (puvodne 40), Boulder,
-/// katapult, delo a Treant (puvodne 30).
-const HD_SPELL_SPEEDS: [(u32, f32); 2] = [(24020, 20.0), (9483, 15.0)];
+/// Efekty kouzel hrdinu prevzate z jinych kouzel 3.3.5a: (kouzlo, radek `SpellVisual.dbc`).
+/// Last Stand v datech zadny efekt nema (bere Enraged Regeneration), Shield Wall ma jen zablesk
+/// obranneho postoje (bere stity ze Shield Block).
+const HD_SPELL_VISUALS: [(u32, u32); 2] = [(12975, 12582), (871, 3442)];
+
+/// Aura stitu zeme, cislo jako `HD_VISUAL_EARTH_SHIELD` v serveru (`hd_shaman.h`).
+const HD_EARTH_SHIELD_AURA: u32 = 974;
+
+/// Rychlost strel jednotek (yd/s), stejna cisla jako `HD_SPELL_SPEEDS` v serveru (`hd_spells.cpp`):
+/// Axe Flurry (sekery, puvodne 40), Boulder (puvodne 30) a strely z 3.3.5a, ktere nahradily balvan
+/// a glevu: Boulder Assault, Hurl Boulder (dve kouzla), Tank Buster a Throw Glaive.
+const HD_SPELL_SPEEDS: [(u32, f32); 7] = [
+    (24020, 20.0),
+    (9483, 15.0),
+    (58858, 15.0),
+    (59464, 15.0),
+    (74307, 15.0),
+    (55818, 15.0),
+    (39635, 20.0),
+];
 
 /// Vizualni aury vezi: (kouzlo, jmeno, ikona, text). Cisla jako `HdVisual` v serveru (`hd_defs.h`).
 const HD_VISUAL_AURAS: [(u32, &str, &str, &str); 15] = [
@@ -147,7 +180,7 @@ const HD_VISUAL_AURAS: [(u32, &str, &str, &str); 15] = [
     (11922, "Korinky", "Spell_Nature_StrangleVines", "Nemuze se hnout."),
     (6533, "Sit", "Ability_Ensnare", "V siti: nemuze se hnout, bije jen toho, kdo je na dosah."),
     (3147, "Krvaceni", "Ability_Gouge", "Krvaci: fyzicke poskozeni v case."),
-    (10017, "Zamrznuti", "Spell_Frost_FrostNova", "Zamrzly, nemuze se hnout."),
+    (44572, "Zamrznuti", "Spell_Frost_FrostNova", "Zamrzly, nemuze se hnout."),
     (18970, "Omraceni", "Spell_Frost_Stun", "Omraceny."),
     (22751, "Bloodlust", "Spell_Nature_BloodLust", "Rychlejsi utok."),
     (22108, "Arkanove pretizeni", "Spell_Nature_WispSplode", "Kazdy stack: +10 % poskozeni a dosahu Arcane Explosion."),
