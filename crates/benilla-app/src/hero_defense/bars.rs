@@ -10,18 +10,19 @@
 //! vypnute ([`crate::vplates::PlateSteps`]).
 //!
 //! Nad ukazatelem jsou uprostred male ikony aur: na nepratelich debuffy, na spojencich buffy
-//! (pasivni a skryte aury ne), u stackujicich se aur cislo stacku v pravem dolnim rohu ikony.
+//! i debuffy (pasivni a skryte aury ne), u stackujicich se aur cislo stacku v pravem dolnim rohu
+//! ikony.
 //!
 //! Debuff na nepriteli ukazuje zbyvajici cas jako hodiny: ubehla cast ikony postupne ve smeru
 //! hodinovych rucicek ztmavne. Dobu posila server ([`AuraTimes`], 1.12 ji u cizich jednotek
 //! klientu neposila).
 //!
 //! Spojenecke jednotky (vlastni jednotky, prodejci) maji ukazatel jen zranene, v cili, pod mysi
-//! nebo s buffem, at plne zive jednotky mezi vlnami nezaplni obrazovku.
+//! nebo s aurou (buff i debuff), at plne zive jednotky mezi vlnami nezaplni obrazovku.
 //!
 //! Nepritel ma vlevo od ukazatele ikonu role ([`EnemyRoles`], radek `ER` ze serveru): mec bezny
 //! utocnik, stit obrance (stitonos, odolna vlna), plus lecitel, dyka assassin (jde po hrdinovi),
-//! lebka boss.
+//! luk strelec, Cripple oslabovac, lebka boss.
 
 use std::collections::HashMap;
 
@@ -107,7 +108,7 @@ const STACK_GAP_1080: f32 = 2.0;
 const ROLE_GAP_1080: f32 = 3.0;
 const ROLE_TTL: f64 = 12.0;
 /// Role (`HdEnemyRole` v serveru): ikona a barva okraje. Lebka bosse je obrazek bez ramecku.
-const ROLE_ICONS: [(char, &str, [f32; 4]); 5] = [
+const ROLE_ICONS: [(char, &str, [f32; 4]); 7] = [
     (
         'S',
         "Interface\\Icons\\INV_Sword_04",
@@ -127,6 +128,18 @@ const ROLE_ICONS: [(char, &str, [f32; 4]); 5] = [
         'A',
         "Interface\\Icons\\Ability_BackStab",
         [1.0, 0.15, 0.1, 1.0],
+    ),
+    // Strelec (utoci z dalky) a oslabovac (jednotky hracu kolem nej davaji mene poskozeni).
+    (
+        'R',
+        "Interface\\Icons\\INV_Weapon_Bow_07",
+        [1.0, 0.72, 0.2, 1.0],
+    ),
+    // Stejna ikona jako oslabeni na jednotce (Cripple, server `HD_SPELL_ENEMY_WEAKEN`).
+    (
+        'W',
+        "Interface\\Icons\\Spell_Shadow_Cripple",
+        [0.72, 0.4, 1.0, 1.0],
     ),
     (
         'B',
@@ -531,11 +544,12 @@ fn draw_bars(
         }
         let lit = world.selection.target == Some(entity) || world.hovered.target == Some(entity);
         let frac = (health / max).clamp(0.0, 1.0);
-        // Aury: na nepriteli debuffy, na spojenci buffy, bez pasivnich a skrytych.
+        // Aury: na nepriteli debuffy, na spojenci buffy i debuffy (oslabeni a omraceni jednotky od
+        // nepratel, server `HD_TRAIT_WEAKEN` a `HD_TRAIT_STUN`), bez pasivnich a skrytych.
         let mut auras = Vec::new();
         if let (Some(spells), Some(table)) = (world.spells.as_deref(), unit_auras) {
             for aura in table.listed() {
-                if aura.is_harmful() != attackable {
+                if attackable && !aura.is_harmful() {
                     continue;
                 }
                 let shown = spells
@@ -565,7 +579,7 @@ fn draw_bars(
                 }
             }
         }
-        // Spojenci jen zranene, v cili nebo s buffem.
+        // Spojenci jen zranene, v cili nebo s aurou.
         if !attackable && frac >= 1.0 && !lit && auras.is_empty() {
             continue;
         }
