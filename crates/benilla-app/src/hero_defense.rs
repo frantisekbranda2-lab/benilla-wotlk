@@ -148,7 +148,9 @@ struct HdModelCollider;
 
 /// Zaregistruje zdroj `hd://`. Musi probehnout pred `AssetPlugin` (v `DefaultPlugins`).
 pub(crate) fn register_source(app: &mut App) {
-    let dir = std::env::var("HD_ASSETS").unwrap_or_else(|_| {
+    // web_client: pres `webenv`; na strance je slozka adresa na serveru (`/hd/assets`) a soubory
+    // z ni cte ctecka bevy pres HTTP.
+    let dir = crate::webenv::var("HD_ASSETS").unwrap_or_else(|| {
         std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(|p| p.join("hd_assets")))

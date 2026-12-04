@@ -448,8 +448,8 @@ pub(crate) fn drain_social(
             continue;
         }
         social.add_complained(c.sender);
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now = web_time::SystemTime::now()
+            .duration_since(web_time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as u32);
         let _ = commands.0.send(ClientCommand::ComplainChat {
             sender: c.sender,

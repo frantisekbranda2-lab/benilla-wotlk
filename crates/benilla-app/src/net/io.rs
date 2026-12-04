@@ -19,7 +19,8 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use anyhow::{anyhow, Result};
 use benilla_assets::LockRecover;
@@ -77,8 +78,8 @@ fn note_inbound() {
 
 /// Wall-clock unix ms, the clock two processes' traces share (the trace header's `t0`).
 fn unix_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
 }
 
@@ -253,6 +254,9 @@ pub(super) struct NetHandles {
 
 /// Spawns the read thread with its park and cycle loop, and the one long-lived write thread.
 pub(super) fn spawn_net(connect: bool) -> NetHandles {
+    // web_client: v prohlizeci nejsou vlakna ani sockety TCP. Nez prijde sit pres WebSocket
+    // (faze 2), bezi klient na strance bez spojeni, stejne jako pri snimani bez serveru.
+    let connect = connect && cfg!(not(target_arch = "wasm32"));
     // The outbound opcode trace (tag `out`), armed before any thread can send.
     if benilla_assets::trace::enabled_for("out") {
         benilla_protocol::observe_sends(trace_out);
@@ -1233,7 +1237,8 @@ fn apply_swap(
     swap: WriterSwap,
     writer: &mut Option<WorldWriter>,
     warned: &mut u32,
-    ping_tick: &mut Receiver<Instant>,
+    // `crossbeam_channel::after` nese `Instant` ze std na kazdem cili; hodnota se necte.
+    ping_tick: &mut Receiver<::std::time::Instant>,
     ping_clock: &Mutex<PingClock>,
 ) {
     match swap {
@@ -2370,7 +2375,7 @@ pub(crate) mod fake;
 #[cfg(test)]
 mod rtt_tests {
     use super::{PingClock, RTT_RING};
-    use std::time::Instant;
+    use web_time::Instant;
 
     /// Arms the clock as the write thread does.
     fn sent(clock: &mut PingClock, sequence: u32) {

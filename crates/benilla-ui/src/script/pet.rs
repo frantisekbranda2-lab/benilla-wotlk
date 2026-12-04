@@ -247,7 +247,7 @@ pub(crate) fn live_slot(lua: &Lua, i: u32) -> Option<PetActionView> {
 
 /// The ten slots read live, without their cooldowns, for the readers that want the words alone.
 pub(crate) fn live_slots() -> Vec<PetActionView> {
-    let now = std::time::Instant::now();
+    let now = web_time::Instant::now();
     (0..10)
         .map_while(|i| super::read_live(|l| l.pet_action(i, now, 0.0)).flatten())
         .collect()

@@ -171,7 +171,7 @@ fn on_object_create(In(ev): In<SessionEvent>, mut sc: Scene) {
     } = ev
     {
         sc.parked
-            .expire_oldest(std::time::Instant::now(), PARK_EXPIRE);
+            .expire_oldest(web_time::Instant::now(), PARK_EXPIRE);
         crate::death::net::note_corpse(guid, kind, &fields, &sc.self_guid, &mut sc.death_net);
         // A live object takes the create's fields alone: its movement block is skipped
         // (`0x4d6c4d`) and pass 2 runs only the field handlers (`0x4d64be`).
@@ -233,7 +233,7 @@ fn on_object_create(In(ev): In<SessionEvent>, mut sc: Scene) {
             sc.player_init.0 = true;
             // The init's PvP cooldown stamp (`0x6e8378` -> `0x6e81f2`).
             sc.pvp
-                .enter(fields.player_flags(), std::time::Instant::now());
+                .enter(fields.player_flags(), web_time::Instant::now());
         }
         if let Some(m) = mover.filter(|_| sc.self_guid.0 == Some(guid)) {
             sc.self_creates.write(super::SelfCreateMover {
@@ -281,7 +281,7 @@ fn on_object_create(In(ev): In<SessionEvent>, mut sc: Scene) {
         );
         sc.parked.expire_oldest_of(
             parked::park_type_of(kind),
-            std::time::Instant::now(),
+            web_time::Instant::now(),
             ALLOC_EXPIRE,
         );
         let arena_side = (kind == EntityKind::Player && sc.self_guid.0 != Some(guid))
@@ -481,7 +481,7 @@ fn on_item(In(ev): In<SessionEvent>, mut sc: Scene) {
             fields,
         } => {
             sc.parked
-                .expire_oldest(std::time::Instant::now(), PARK_EXPIRE);
+                .expire_oldest(web_time::Instant::now(), PARK_EXPIRE);
             // A held item takes the fields alone; a new or re-enabled one runs its post-init (`0x70af80`, `0x70afb0`).
             let fresh = !sc.index.0.contains_key(&guid);
             let post_init = (fields.object_entry().unwrap_or(0), fields.item_owner());
@@ -698,7 +698,7 @@ fn on_object_move(In(ev): In<SessionEvent>, mut sc: Scene) {
     } = ev
     {
         sc.parked
-            .expire_oldest(std::time::Instant::now(), PARK_EXPIRE);
+            .expire_oldest(web_time::Instant::now(), PARK_EXPIRE);
         let live = sc.index.0.get(&guid).copied();
         if sc.self_guid.0 == Some(guid) || live.is_some_and(|e| sc.active_movers.contains(e)) {
             return;
@@ -831,7 +831,7 @@ fn on_object_values(In(ev): In<SessionEvent>, mut sc: Scene) {
     if let SessionEvent::ObjectValues { guid, fields } = ev {
         crate::death::net::recheck_corpse(guid, &fields, &sc.self_guid, &mut sc.death_net);
         sc.parked
-            .expire_oldest(std::time::Instant::now(), PARK_EXPIRE);
+            .expire_oldest(web_time::Instant::now(), PARK_EXPIRE);
         match sc.index.0.get(&guid).copied() {
             Some(e) => {
                 let own = sc.self_guid.0 == Some(guid);
@@ -887,7 +887,7 @@ fn on_object_destroyed(In(ev): In<SessionEvent>, mut sc: Scene) {
 fn on_objects_removed(In(ev): In<SessionEvent>, mut sc: Scene) {
     if let SessionEvent::ObjectsRemoved(mut guids) = ev {
         sc.parked
-            .expire_oldest(std::time::Instant::now(), PARK_EXPIRE);
+            .expire_oldest(web_time::Instant::now(), PARK_EXPIRE);
         guids.retain(|&g| sc.self_guid.0 != Some(g));
         for &guid in &guids {
             item_disable_watch(&mut sc, guid);
@@ -904,7 +904,7 @@ fn on_objects_removed(In(ev): In<SessionEvent>, mut sc: Scene) {
 fn on_objects_near(In(ev): In<SessionEvent>, mut sc: Scene) {
     if let SessionEvent::ObjectsNear(guids) = ev {
         sc.parked
-            .expire_oldest(std::time::Instant::now(), PARK_EXPIRE);
+            .expire_oldest(web_time::Instant::now(), PARK_EXPIRE);
         for guid in guids {
             if sc.self_guid.0 != Some(guid) && !sc.index.0.contains_key(&guid) {
                 revive(&mut sc, guid, None, None);
@@ -1013,7 +1013,7 @@ fn on_flight_spline_sync(
         return;
     };
     if let Some(mut spline) = index.0.get(&guid).and_then(|&e| splines.get_mut(e).ok()) {
-        spline.sync_next_lap(progress, std::time::Instant::now());
+        spline.sync_next_lap(progress, web_time::Instant::now());
     }
 }
 
@@ -1096,7 +1096,7 @@ fn object_create(
         .flatten()
         .map(|progress_ms| crate::transport::TransportAnchor {
             progress_ms,
-            at: std::time::Instant::now(),
+            at: web_time::Instant::now(),
         });
     // The placement, and on a type-11 lift the basis its keyframe offsets rotate through.
     let go_quat = (kind == EntityKind::GameObject)
@@ -1390,7 +1390,7 @@ fn object_destroyed(guid: u64, commands: &mut Commands, index: &mut GuidIndex) {
 /// ([`tear_down`]), and parked for a revive (`0x4d7305`, `0x4d737f`). A transport is torn down
 /// unparked: its cycle clock lives on components a revive does not rebuild.
 fn objects_removed(guids: Vec<u64>, commands: &mut Commands, index: &mut GuidIndex) {
-    let now = std::time::Instant::now();
+    let now = web_time::Instant::now();
     for g in guids {
         if let Some(e) = index.0.remove(&g) {
             commands.queue(move |world: &mut bevy::ecs::world::World| {
@@ -2091,7 +2091,7 @@ fn own_flags_watch(sc: &mut Scene, guid: u64, merged: Merged) {
         // The player-flags watch's AFK mirror write (`0x6e1026`), ahead of its PvP stamp (`0x6e102c`).
         sc.ui
             .world(move |world| crate::ui_chat::away::flags_watch(world, old, new));
-        sc.pvp.watch(old, new, std::time::Instant::now());
+        sc.pvp.watch(old, new, web_time::Instant::now());
     }
     let split = player.partition_point(|&(index, ..)| index < FIELD_PLAYER_FARSIGHT);
     let (player, past_farsight) = player.split_at(split);

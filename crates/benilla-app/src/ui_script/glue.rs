@@ -95,10 +95,11 @@ pub(super) fn load_glue(script: &mut UiScript) -> Vec<String> {
 /// `<HD_ASSETS>/../glue` (modul mod-hero-defense), v ni addon `HeroDefenseGlue` se svym `.toc`.
 /// Bez slozky se nenacte nic a zustane puvodni menu.
 fn load_hd_glue(script: &UiScript) -> Vec<String> {
-    let root = std::env::var_os("HD_GLUE")
+    // web_client: pres `webenv`, na strance je slozka adresa na serveru (`/hd/glue`).
+    let root = crate::webenv::var("HD_GLUE")
         .map(std::path::PathBuf::from)
         .or_else(|| {
-            std::env::var_os("HD_ASSETS")
+            crate::webenv::var("HD_ASSETS")
                 .map(|a| std::path::PathBuf::from(a).join("..").join("glue"))
         });
     let Some(root) = root else {
@@ -107,7 +108,7 @@ fn load_hd_glue(script: &UiScript) -> Vec<String> {
     let toc_path = root
         .join(HD_GLUE_ADDON)
         .join(format!("{HD_GLUE_ADDON}.toc"));
-    let Ok(text) = std::fs::read_to_string(&toc_path) else {
+    let Ok(text) = benilla_formats::web::read_loose_to_string(&toc_path) else {
         info!(
             "hero defense: menu {} nenalezeno, zustava puvodni",
             toc_path.display()

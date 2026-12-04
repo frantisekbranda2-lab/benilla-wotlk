@@ -63,8 +63,8 @@ impl AnimRng {
             return;
         }
         // `GetTickCount` counts milliseconds since boot; wall-clock milliseconds stand in for it.
-        self.state = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        self.state = web_time::SystemTime::now()
+            .duration_since(web_time::UNIX_EPOCH)
             .map_or(1, |d| d.as_millis() as u32);
         self.seed = self.state;
     }

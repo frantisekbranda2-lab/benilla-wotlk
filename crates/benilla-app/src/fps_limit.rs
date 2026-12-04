@@ -1,6 +1,7 @@
 //! The graphics CVar frame limiter (12340, 0x6836d0): one sleep per frame, no spin wait.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -96,7 +97,8 @@ fn limit_frame(
         return;
     };
     let wait = deadline.remaining(Instant::now());
-    if !wait.is_zero() {
+    // web_client: v prohlizeci taktuje snimky prohlizec a `thread::sleep` tam spadne.
+    if !wait.is_zero() && cfg!(not(target_arch = "wasm32")) {
         std::thread::sleep(wait);
     }
     deadline.advance(Instant::now(), interval);

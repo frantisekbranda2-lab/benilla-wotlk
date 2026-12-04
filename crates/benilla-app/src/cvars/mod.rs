@@ -883,7 +883,7 @@ fn stored_config() -> StoredConfig {
     let Some(path) = crate::local_state::config_path() else {
         return StoredConfig::Absent; // hermetic capture or no install: session-only state
     };
-    match std::fs::read(&path) {
+    match crate::local_state::read(&path) {
         Ok(bytes) => StoredConfig::Table(wtf::parse(&String::from_utf8_lossy(&bytes))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => StoredConfig::Absent,
         Err(e) => StoredConfig::Bad(format!("config: cannot read {}: {e}", path.display())),
@@ -903,7 +903,7 @@ fn startup_extras(install: bool) -> Vec<(String, String)> {
     files.extend(crate::local_state::client_root().map(|r| r.join("realmlist.wtf")));
     files
         .iter()
-        .filter_map(|f| std::fs::read(f).ok())
+        .filter_map(|f| crate::local_state::read(f).ok())
         .flat_map(|b| wtf::parse(&String::from_utf8_lossy(&b)))
         .collect()
 }
@@ -1061,7 +1061,7 @@ fn save_config_on_request(mut asks: MessageReader<SaveConfig>, mut cvars: ResMut
 /// dirty is saved.
 fn save_config_on_exit(mut cvars: ResMut<Cvars>) {
     for path in crate::local_state::run_once_files() {
-        if let Err(e) = std::fs::remove_file(&path) {
+        if let Err(e) = crate::local_state::remove_file(&path) {
             warn!("config: cannot delete {}: {e}", path.display());
         }
     }

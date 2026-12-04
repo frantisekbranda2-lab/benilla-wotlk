@@ -1071,7 +1071,7 @@ impl LiveState for LiveView<'_, '_> {
     fn pet_action(
         &self,
         index: usize,
-        anchor: std::time::Instant,
+        anchor: web_time::Instant,
         ui_now: f64,
     ) -> Option<benilla_ui::script::PetActionView> {
         let lent = crate::ui_pet::WalkLent {
@@ -1200,7 +1200,7 @@ impl LiveState for LiveView<'_, '_> {
     /// The pet's book at the call, the array the last `SMSG_PET_SPELLS` filled (`0x5d6cc0`).
     fn pet_book(
         &self,
-        anchor: std::time::Instant,
+        anchor: web_time::Instant,
         ui_now: f64,
     ) -> Option<benilla_ui::script::PetBookState> {
         Some(crate::ui_pet_book::book_live(
@@ -1216,14 +1216,14 @@ impl LiveState for LiveView<'_, '_> {
     fn spell_cooldown(
         &self,
         spell_id: u32,
-        anchor: std::time::Instant,
+        anchor: web_time::Instant,
         ui_now: f64,
     ) -> Option<(i64, u32, bool)> {
         let spells = self.spells.as_deref();
         let d = spells.and_then(|s| s.catalog.get(spell_id));
         let cooldowns = self.cooldowns.as_deref()?;
         let triple = cooldowns
-            .info(spell_id, 0, d, std::time::Instant::now())
+            .info(spell_id, 0, d, web_time::Instant::now())
             .ui_triple(anchor, ui_now);
         // The history read's rune leg (`0x807c37`), which needs our player.
         let me = self
@@ -1411,7 +1411,7 @@ impl LiveState for LiveView<'_, '_> {
     fn action_cooldown(
         &self,
         slot: u32,
-        anchor: std::time::Instant,
+        anchor: web_time::Instant,
         ui_now: f64,
     ) -> Option<(i64, u32, bool)> {
         let r = self.resolve_slot(slot)?;
@@ -1912,7 +1912,7 @@ impl LiveState for LiveView<'_, '_> {
     fn container(
         &self,
         bag: i64,
-        anchor: std::time::Instant,
+        anchor: web_time::Instant,
         ui_now: f64,
     ) -> Option<Option<benilla_ui::script::ContainerState>> {
         self.containers.as_ref()?.bag(
@@ -1927,7 +1927,7 @@ impl LiveState for LiveView<'_, '_> {
         &self,
         bag: i64,
         slot: u32,
-        anchor: std::time::Instant,
+        anchor: web_time::Instant,
         ui_now: f64,
     ) -> Option<Option<benilla_ui::script::ContainerSlot>> {
         self.containers.as_ref()?.slot(
@@ -1942,7 +1942,7 @@ impl LiveState for LiveView<'_, '_> {
     fn indexed_container(
         &self,
         bag: i64,
-        anchor: std::time::Instant,
+        anchor: web_time::Instant,
         ui_now: f64,
     ) -> Option<Option<benilla_ui::script::ContainerState>> {
         self.containers.as_ref()?.bag(
@@ -1957,7 +1957,7 @@ impl LiveState for LiveView<'_, '_> {
         &self,
         bag: i64,
         slot: u32,
-        anchor: std::time::Instant,
+        anchor: web_time::Instant,
         ui_now: f64,
     ) -> Option<Option<benilla_ui::script::ContainerSlot>> {
         self.containers.as_ref()?.slot(
@@ -2612,7 +2612,7 @@ impl LiveState for LiveView<'_, '_> {
         self.lent
             .spirit
             .as_deref()
-            .map_or(0, |s| s.secs(std::time::Instant::now()))
+            .map_or(0, |s| s.secs(web_time::Instant::now()))
     }
 
     fn area_spirit_poll_drop(&mut self) -> Option<bool> {

@@ -324,8 +324,8 @@ fn lua_bag_pos(bag_index: u8, slot: u8) -> Option<(i64, u32)> {
 /// as letters (`0` is `a`), 22 characters within `MAX_CHARTER_NAME` (24); the server refuses digits
 /// ("That name contains invalid characters").
 fn probe_guild_name(prefix: &str) -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let secs = web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
         % 100_000_000;
     let letters: String = format!("{secs:08}")

@@ -9,6 +9,9 @@ description = "WoW 3.3.5a Warden answered natively: its streams, module handshak
 workspace = true
 
 [dependencies]
+# web_client: hodiny (`Instant`, `SystemTime`) pres `web-time`: na Windows stejne typy jako ve std,
+# v prohlizeci hodiny prohlizece (ty ze std tam pri prvnim pouziti spadnou).
+web-time = "1"
 # The RC4 the Warden streams run through.
 benilla-srp = { path = "../benilla-srp" }
 # A module's id is the MD5 of its bytes.

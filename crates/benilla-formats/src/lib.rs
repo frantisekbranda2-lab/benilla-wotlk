@@ -11,6 +11,11 @@ use benilla_dbc::{DbcParser, Schema};
 /// The BLP texel forms, re-exported for [`BlpMipChain::texels`].
 pub use benilla_blp::BlpTexels;
 
+// web_client: v prohlizeci (`wasm32`) nejsou soubory, retezec tam cte pres HTTP (`chain_web.rs`).
+#[cfg(not(target_arch = "wasm32"))]
+mod chain;
+#[cfg(target_arch = "wasm32")]
+#[path = "chain_web.rs"]
 mod chain;
 pub use chain::{data_locale, Chain, ChainEntry};
 mod locale;
@@ -20,6 +25,8 @@ mod tga;
 pub use tga::tga_to_rgba;
 /// Where the WoW install is; [`Chain`] opens it.
 mod install;
+/// Web-target chain plumbing (HTTP in place of a filesystem); browser-only pieces are gated inside.
+pub mod web;
 pub use install::{
     addon_corpus, addon_corpus_candidates, candidates, drop_in_install, project_folder,
     set_drop_in_install, set_project_folder, skipped, skipped_corpus, wow_data, wow_exe,

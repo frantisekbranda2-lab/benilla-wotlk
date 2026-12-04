@@ -1,0 +1,29 @@
+[package]
+name = "benilla-web-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Mistni server pro klienta v prohlizeci: vydava stranku s wasm, herni data z retezce MPQ (/data), soubory Hero Defense (/hd) a preposila /ws/{port} na prihlasovaci a herni server. Jen pro zkousky na tomto pocitaci. Podle wenilla-host."
+
+[lints]
+workspace = true
+
+# Nikdy se nepreklada pro wasm32. `benilla-formats` bez vychozich funkci: `dev` by do programu
+# zapeklo cestu ke zdrojakum.
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+benilla-formats = { path = "../benilla-formats", default-features = false }
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync"] }
+# Rozdeli WebSocket na cteci a zapisovaci polovinu, proxy potrebuje oba smery naraz.
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+tower-http = { version = "0.6", features = ["fs", "compression-br", "compression-gzip", "set-header"] }
+tower = "0.5"
+percent-encoding = "2.3"
+serde_json = "1"
+
+[[bin]]
+name = "benilla-web-host"
+path = "src/main.rs"
+test = false

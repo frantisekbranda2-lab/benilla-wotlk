@@ -13,8 +13,15 @@ workspace = true
 # features and their `dev` is forwarded here, or unification would put it back in a player build.
 default = ["dev"]
 dev = ["benilla-formats/dev", "benilla-assets/dev"]
+# web_client: vykreslovani v prohlizeci, voli ho `benilla-web`. WebGL2 nema storage buffery (sdilena
+# svetla a palety kosti), takze svet potrebuje WebGPU; obe najednou bevy odmitne.
+webgl2 = ["bevy/webgl2"]
+webgpu = ["bevy/webgpu"]
 
 [dependencies]
+# web_client: hodiny (`Instant`, `SystemTime`) pres `web-time`: na Windows stejne typy jako ve std,
+# v prohlizeci hodiny prohlizece (ty ze std tam pri prvnim pouziti spadnou).
+web-time = "1"
 avian3d = "0.6"
 # avian's collider-tree AABB type, for `collision::refit_changed_collider_aabbs`.
 obvhs = "0.3"

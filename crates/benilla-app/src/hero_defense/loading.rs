@@ -39,14 +39,14 @@ pub(super) fn plugin(app: &mut App) {
 }
 
 fn assets_dir() -> std::path::PathBuf {
-    std::env::var_os("HD_ASSETS")
+    crate::webenv::var("HD_ASSETS")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("hd_assets"))))
         .unwrap_or_else(|| "hd_assets".into())
 }
 
 fn load_png(path: &std::path::Path) -> Option<Image> {
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = benilla_formats::web::read_loose(path).ok()?;
     let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?.to_rgba8();
     let (w, h) = img.dimensions();
     Some(Image::new(

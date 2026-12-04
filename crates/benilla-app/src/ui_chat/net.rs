@@ -233,7 +233,7 @@ fn on_played_time(
         debug!("net: played time {total} s (level {level} s, shown {show})");
         // Only the active player's clock is seeded (`0x4013c6`-`0x4013f1`).
         if !active.is_empty() {
-            clock.0 = Some((total, std::time::Instant::now()));
+            clock.0 = Some((total, web_time::Instant::now()));
         }
         // Only a shown answer prints and fires `TIME_PLAYED_MSG` (`0x4013f6`).
         if show {

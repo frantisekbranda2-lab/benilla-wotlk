@@ -152,7 +152,16 @@ impl SkinComposites {
             return done;
         }
         let atlas = match self.running.remove(&key) {
+            #[cfg(not(target_arch = "wasm32"))]
             Some(task) => block_on(task),
+            // wenilla: a page's composite is a task on the browser's event loop, which a wait
+            // inside the frame never lets run; one not yet done is dropped and composited here,
+            // on this thread, as a miss is.
+            #[cfg(target_arch = "wasm32")]
+            Some(mut task) => match block_on(future::poll_once(&mut task)) {
+                Some(atlas) => atlas,
+                None => work().and_then(|w| w()),
+            },
             None => work().and_then(|w| w()),
         };
         self.install(key, atlas, images)
@@ -269,9 +278,18 @@ fn work(plan: CompositePlan, chain: Arc<Mutex<Chain>>, bake: crate::video::Compo
 /// Read and decode one BLP off `chain`, locked only to find its archive.
 fn read_texture(chain: &Mutex<Chain>, path: &str) -> anyhow::Result<BlpMipChain> {
     let name = path.replace('/', "\\");
-    let archive = chain.lock_recover().archive_for(&name)?;
-    let bytes = archive
-        .read_file(&name)
+    #[cfg(not(target_arch = "wasm32"))]
+    let bytes = {
+        let archive = chain.lock_recover().archive_for(&name)?;
+        archive
+            .read_file(&name)
+            .with_context(|| format!("reading texture '{name}'"))?
+    };
+    // wasm32: the chain has no archives, only the web host's Data URLs (`benilla_formats::web`).
+    #[cfg(target_arch = "wasm32")]
+    let bytes = chain
+        .lock_recover()
+        .read(&name)
         .with_context(|| format!("reading texture '{name}'"))?;
     blp_bytes_to_mip_chain(&bytes).with_context(|| format!("decoding texture '{name}'"))
 }
@@ -365,8 +383,8 @@ mod tests {
 
     /// Land until `key` is done, or give up after two seconds.
     fn land_until(c: &mut SkinComposites, images: &mut Assets<Image>, key: SkinKey) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while c.running.contains_key(&key) && std::time::Instant::now() < deadline {
+        let deadline = web_time::Instant::now() + std::time::Duration::from_secs(2);
+        while c.running.contains_key(&key) && web_time::Instant::now() < deadline {
             c.land(images);
             std::thread::yield_now();
         }

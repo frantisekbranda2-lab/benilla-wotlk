@@ -1,7 +1,7 @@
 //! The bar's per-slot verbs read at the call and its usable caches, through the stock verbs with
 //! the world lent.
 
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::prelude::*;
 

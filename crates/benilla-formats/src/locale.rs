@@ -1,6 +1,10 @@
 //! The client's locale: which `Data\<locale>\` folder mounts (`0x402d50`) and, from the `Wow.ini`
 //! that folder's archives carry (`0x4062e9`), which string slot every localized DBC column reads.
 
+// web_client: v prohlizeci jazyk instalace hlasi server stranky (`ClientLocale::from_host`),
+// pomocnici pro prochazeni slozek a `Wow.ini` tam zustanou nepouziti.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 use std::sync::OnceLock;
 
 /// The locale folders the client looks for, in its table order (`0xad3028`).
@@ -116,6 +120,20 @@ impl ClientLocale {
             index: name.as_deref().map_or(0, slot_of),
             code: name.as_deref().map_or(0, packed),
             existing,
+        }
+    }
+
+    /// web_client: jazyk, jak ho ohlasil server s daty (`/data/__locale`, `chain_web.rs`).
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn from_host(folder: &str, index: usize, code: u32, existing: &[String]) -> Self {
+        Self {
+            folder: folder.to_string(),
+            index: index.min(INI_LOCALES.len() - 1),
+            code,
+            existing: FOLDERS
+                .into_iter()
+                .filter(|f| existing.iter().any(|e| e.eq_ignore_ascii_case(f)))
+                .collect(),
         }
     }
 

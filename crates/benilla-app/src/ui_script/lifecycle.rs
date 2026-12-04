@@ -97,7 +97,7 @@ fn install_glue_vm(world: &mut World, screen: super::glue::GlueScreen) -> bool {
         }
         None => script.register_cvars(crate::cvars::registered_pairs()),
     }
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     let failures = super::live::lend_world(world, &mut script, super::glue::load_glue);
     super::glue::finish_glue_load_log(&mut script);
     start_server_alert(world, &script);
@@ -119,6 +119,8 @@ fn install_glue_vm(world: &mut World, screen: super::glue::GlueScreen) -> bool {
         )
         .unwrap_or(false);
     world.insert_non_send_resource(script);
+    // web_client: prvni obrazovka menu stoji, stranka muze schovat svuj text o nacitani.
+    crate::webprogress::signal_ready_once();
     charselect
 }
 
@@ -351,7 +353,7 @@ const ACCOUNT_DATA_WAIT: std::time::Duration = std::time::Duration::from_secs(10
 
 /// When the entry load began waiting for the account data.
 #[derive(Resource, Clone, Copy)]
-struct AccountDataWait(std::time::Instant);
+struct AccountDataWait(web_time::Instant);
 
 /// The boot VM, parked between the world-entry edge and the deferred load, out of every feed's
 /// reach: each feed takes the VM as an `Option` and returns on `None`.
@@ -451,7 +453,7 @@ pub(crate) fn run_pending_entry_load(world: &mut World) {
     // waits for good and never fires `VARIABLES_LOADED`, so a silent server costs no UI.
     if !crate::account_data::ready_for_ui(world) {
         let since =
-            *world.get_resource_or_insert_with(|| AccountDataWait(std::time::Instant::now()));
+            *world.get_resource_or_insert_with(|| AccountDataWait(web_time::Instant::now()));
         if since.0.elapsed() < ACCOUNT_DATA_WAIT {
             return;
         }
@@ -459,7 +461,7 @@ pub(crate) fn run_pending_entry_load(world: &mut World) {
     }
     world.remove_resource::<AccountDataWait>();
     world.remove_resource::<PendingEntryUiLoad>();
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     load_ingame_ui_on_world_entry(world);
     // The UI init's world entry with our player seated (`0x52ae7b`-`0x52ae84`): the drain waits for its step.
     if world
@@ -1688,7 +1690,8 @@ mod tests {
     /// `CooldownFrame_SetTimer` hides a cooldown whose start is not above 0.
     #[test]
     fn a_rebuilt_vm_inherits_the_running_gettime_clock() {
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
+        use web_time::Instant;
 
         let mut world = World::new();
         world.init_resource::<UiClock>();

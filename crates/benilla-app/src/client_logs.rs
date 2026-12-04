@@ -38,6 +38,10 @@ impl SessionLog {
     }
 
     fn write_line(&mut self, dir: &Path, text: &str) {
+        // web_client: v prohlizeci nejsou soubory, zaznamy relace tam nevznikaji.
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
         if let Some(cap) = self.cap {
             if self.written_bytes >= cap {
                 return;

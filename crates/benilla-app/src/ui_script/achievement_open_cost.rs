@@ -1,7 +1,7 @@
 //! Measurement (#347): where the first `ToggleAchievementFrame()` spends its time.
 
 use std::sync::Arc;
-use std::time::Instant;
+use web_time::Instant;
 
 use benilla_ui::script::{AchievementDb, AchievementUpdate, CriteriaWire, WowDate};
 

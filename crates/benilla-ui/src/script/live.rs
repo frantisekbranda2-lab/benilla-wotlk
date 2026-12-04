@@ -567,7 +567,7 @@ pub trait LiveState {
     fn pet_action(
         &self,
         _index: usize,
-        _anchor: std::time::Instant,
+        _anchor: web_time::Instant,
         _ui_now: f64,
     ) -> Option<super::PetActionView> {
         None
@@ -605,7 +605,7 @@ pub trait LiveState {
     }
 
     /// The pet's spellbook at the call (`[0xbe7d98]`), cooldowns on the `GetTime` clock that `ui_now` seconds names at `anchor`; `None` with no pet book to read.
-    fn pet_book(&self, _anchor: std::time::Instant, _ui_now: f64) -> Option<super::PetBookState> {
+    fn pet_book(&self, _anchor: web_time::Instant, _ui_now: f64) -> Option<super::PetBookState> {
         None
     }
 
@@ -696,7 +696,7 @@ pub trait LiveState {
     fn action_cooldown(
         &self,
         _slot: u32,
-        _anchor: std::time::Instant,
+        _anchor: web_time::Instant,
         _ui_now: f64,
     ) -> Option<(i64, u32, bool)> {
         None
@@ -802,7 +802,7 @@ pub trait LiveState {
     fn spell_cooldown(
         &self,
         _spell_id: u32,
-        _anchor: std::time::Instant,
+        _anchor: web_time::Instant,
         _ui_now: f64,
     ) -> Option<(i64, u32, bool)> {
         None
@@ -967,7 +967,7 @@ pub trait LiveState {
     fn container(
         &self,
         _bag: i64,
-        _anchor: std::time::Instant,
+        _anchor: web_time::Instant,
         _ui_now: f64,
     ) -> Option<Option<super::ContainerState>> {
         None
@@ -978,7 +978,7 @@ pub trait LiveState {
         &self,
         bag: i64,
         slot: u32,
-        anchor: std::time::Instant,
+        anchor: web_time::Instant,
         ui_now: f64,
     ) -> Option<Option<super::ContainerSlot>> {
         self.container(bag, anchor, ui_now)
@@ -989,7 +989,7 @@ pub trait LiveState {
     fn indexed_container(
         &self,
         bag: i64,
-        anchor: std::time::Instant,
+        anchor: web_time::Instant,
         ui_now: f64,
     ) -> Option<Option<super::ContainerState>> {
         self.container(bag, anchor, ui_now)
@@ -1000,7 +1000,7 @@ pub trait LiveState {
         &self,
         bag: i64,
         slot: u32,
-        anchor: std::time::Instant,
+        anchor: web_time::Instant,
         ui_now: f64,
     ) -> Option<Option<super::ContainerSlot>> {
         self.indexed_container(bag, anchor, ui_now)
@@ -1665,7 +1665,7 @@ pub trait LiveState {
     fn trade_skill_cooldown(
         &self,
         spell_id: u32,
-        anchor: std::time::Instant,
+        anchor: web_time::Instant,
         ui_now: f64,
     ) -> Option<(i64, u32, bool)> {
         self.spell_cooldown(spell_id, anchor, ui_now)
@@ -2944,7 +2944,7 @@ impl LiveState for TestView {
     fn spell_cooldown(
         &self,
         spell_id: u32,
-        _anchor: std::time::Instant,
+        _anchor: web_time::Instant,
         _ui_now: f64,
     ) -> Option<(i64, u32, bool)> {
         self.cooldowns
@@ -2985,7 +2985,7 @@ impl LiveState for TestView {
     fn pet_action(
         &self,
         index: usize,
-        _anchor: std::time::Instant,
+        _anchor: web_time::Instant,
         _ui_now: f64,
     ) -> Option<super::PetActionView> {
         self.pet_slots.borrow().get(index).cloned()
@@ -3038,7 +3038,7 @@ impl LiveState for TestView {
         })
     }
 
-    fn pet_book(&self, _: std::time::Instant, _: f64) -> Option<super::PetBookState> {
+    fn pet_book(&self, _: web_time::Instant, _: f64) -> Option<super::PetBookState> {
         TEST_PET_BOOK.with(|b| b.borrow().clone())
     }
 }

@@ -179,21 +179,54 @@ impl Build {
                 }
                 source_dir = cpp_source_dir
             }
-            // web_client: prohlizec (wasm32-unknown-unknown) prekladame stejnym C proti sysrootu
-            // wasi-sdk ($WASI_SDK) s LLVM SJLJ, jako wenilla; lua_Integer je long long (mlua-sys).
+            // web_client (z wenilly, Arnesen/wenilla b2d960ef): prohlizec je `wasm32-unknown-unknown`,
+            // kde neni libc. Zdrojaky se proto prekladaji proti sysrootu wasi-sdk jako objekty
+            // `wasm32-wasip1` (stejne ABI; lisi se jen par importu `wasi_snapshot_preview1`, ktere
+            // stranka nahradi v `web/wasi_stubs.js`). `setjmp`/`longjmp`, chybova cesta Lua, je
+            // LLVM Wasm SJLJ nad navrhem vyjimek wasm, s behovou pulkou v `libsetjmp.a` wasi-libc.
+            // `WASI_SDK` je koren SDK (vychozi `<repo>/tools/wasi-sdk`).
             _ if target == "wasm32-unknown-unknown" => {
                 let sdk = env::var("WASI_SDK")
-                    .map_err(|_| "WASI_SDK must point at an unpacked wasi-sdk for wasm32-unknown-unknown".to_string())?;
-                let sdk = PathBuf::from(sdk);
-                config.compiler(sdk.join("bin").join(if cfg!(windows) { "clang.exe" } else { "clang" }));
-                config.archiver(sdk.join("bin").join(if cfg!(windows) { "llvm-ar.exe" } else { "llvm-ar" }));
-                config.flag(format!("--sysroot={}", sdk.join("share").join("wasi-sysroot").display()));
-                config.flag("--target=wasm32-wasip1");
-                config.define("_WASI_EMULATED_SIGNAL", None);
-                config.define("LUA_INTEGER", Some("long long"));
-                config.flag("-mllvm").flag("-wasm-enable-eh");
-                config.flag("-mllvm").flag("-wasm-use-legacy-eh=false");
-                config.flag("-mllvm").flag("-wasm-enable-sjlj");
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|_| manifest_dir.join("../../tools/wasi-sdk"));
+                let sysroot = sdk.join("share/wasi-sysroot");
+                let sys_lib = sysroot.join("lib/wasm32-wasip1");
+                if !sys_lib.join("libsetjmp.a").exists() {
+                    Err(format!(
+                        "wasi-sdk not found at {} (set WASI_SDK); need share/wasi-sysroot/lib/wasm32-wasip1/libsetjmp.a",
+                        sdk.display()
+                    ))?;
+                }
+                let exe = if cfg!(windows) { ".exe" } else { "" };
+                config
+                    .compiler(sdk.join(format!("bin/clang{exe}")))
+                    .archiver(sdk.join(format!("bin/llvm-ar{exe}")))
+                    .target("wasm32-wasip1")
+                    .flag(format!("--sysroot={}", sysroot.display()))
+                    .flag("-mllvm").flag("-wasm-enable-sjlj")
+                    .flag("-fno-exceptions")
+                    // Prevod float -> int mimo rozsah je v C nedefinovany; na wasm obycejny opkod
+                    // SPADNE (x86 pretece). Lua ho dela pri kazdem `%d`/`tointeger`, proto
+                    // saturujici opkody.
+                    .flag("-mnontrapping-fptoint")
+                    // `%d` formatuje pres `long long`, stejne jako 64bitovy `lua_Integer`, ktery
+                    // `luaconf.h` na wasm32 definuje (third_party/mlua-sys/BENILLA.md).
+                    .define("LUA_USELONGLONG", None);
+                // Link potrebuje libsetjmp + libc + compiler-rt ze sysrootu; `Artifacts` nese
+                // jednu slozku, proto se kopiruji vedle liblua.
+                fs::create_dir_all(&lib_dir)?;
+                for f in &["libsetjmp.a", "libc.a"] {
+                    fs::copy(sys_lib.join(f), lib_dir.join(f))?;
+                }
+                let rt = fs::read_dir(sdk.join("lib/clang"))?
+                    .filter_map(|e| e.ok())
+                    .map(|e| e.path().join("lib/wasm32-unknown-wasip1/libclang_rt.builtins.a"))
+                    .find(|p| p.exists())
+                    .ok_or("wasi-sdk: libclang_rt.builtins.a for wasm32-unknown-wasip1 not found")?;
+                fs::copy(&rt, lib_dir.join("libclang_rt.builtins.a"))?;
+                libs.push("setjmp".to_string());
+                libs.push("c".to_string());
+                libs.push("clang_rt.builtins".to_string());
             }
             _ if target.contains("wasi") => {
                 // WASI is posix-like, but further patches are needed to the Lua

@@ -9,6 +9,9 @@ description = "WoW 3.3.5a (build 12340) auth (SRP6) + world wire protocol and th
 workspace = true
 
 [dependencies]
+# web_client: hodiny (`Instant`, `SystemTime`) pres `web-time`: na Windows stejne typy jako ve std,
+# v prohlizeci hodiny prohlizece (ty ze std tam pri prvnim pouziti spadnou).
+web-time = "1"
 anyhow.workspace = true
 clap.workspace = true
 benilla-srp = { path = "../benilla-srp" }

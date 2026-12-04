@@ -183,7 +183,7 @@ fn the_world_entry_clear_keeps_the_words() {
         spells,
         cached: 0x2A,
         attacking: true,
-        expires: Some(std::time::Instant::now()),
+        expires: Some(web_time::Instant::now()),
         ..Default::default()
     });
     world.insert_resource(super::PetList(vec![0x2A]));

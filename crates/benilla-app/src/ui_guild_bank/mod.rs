@@ -292,8 +292,8 @@ pub(crate) fn guild_bank_leg(world: &mut World) {
 }
 
 fn unix_now() -> u32 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    web_time::SystemTime::now()
+        .duration_since(web_time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as u32)
 }
 

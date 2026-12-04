@@ -316,11 +316,11 @@ impl<'w, 's> LiveView<'w, 's> {
     pub(super) fn slot_cooldown(
         &self,
         r: Resolved,
-        anchor: std::time::Instant,
+        anchor: web_time::Instant,
         ui_now: f64,
     ) -> (i64, u32, bool) {
         const IDLE: (i64, u32, bool) = (0, 0, true);
-        let now = std::time::Instant::now();
+        let now = web_time::Instant::now();
         let d = |spell| self.spells.as_deref().and_then(|s| s.catalog.get(spell));
         if r.item != 0 {
             let Some(cooldowns) = self.cooldowns.as_deref() else {

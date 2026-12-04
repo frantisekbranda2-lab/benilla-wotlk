@@ -8,7 +8,8 @@
 //! verbs read the queue when called through [`BattlefieldView`]. The VM owns what the bindings
 //! write (the listed type, the selection, the battlemaster), which the list handler writes in turn.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -563,8 +564,8 @@ impl BattlefieldView<'_, '_> {
         let world_pvp = self.world_pvp.as_deref().map(|w| w.0).unwrap_or_default();
         let ui_now = self.ui_clock.as_deref().map_or_else(
             || {
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
+                web_time::SystemTime::now()
+                    .duration_since(web_time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_secs() as i32)
             },
             crate::ui_notices::UiClock::now,

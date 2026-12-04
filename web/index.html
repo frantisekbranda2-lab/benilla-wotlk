@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="cs">
+<meta charset="utf-8">
+<title>Hero Defense</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #000; }
+  #benilla { display: block; width: 100vw; height: 100vh; outline: none; }
+  #stav { position: fixed; left: 0; right: 0; top: 45%; text-align: center; color: #c8b27a;
+          font: 18px/1.5 Georgia, serif; pointer-events: none; }
+  #stav.chyba { color: #e06c5a; pointer-events: auto; white-space: pre-wrap; padding: 0 10%; }
+</style>
+<!-- Lua v klientu je prelozena proti WASI; par funkci, ktere z nej vola, dodava wasi_stubs.js. -->
+<script type="importmap">{"imports":{"wasi_snapshot_preview1":"./wasi_stubs.js"}}</script>
+<script>
+  // Chyby prekladu shaderu jinak nejsou videt (wgpu se na ne v prohlizeci nepta). Podle wenilly.
+  if (navigator.gpu && window.GPUDevice) {
+    const orig = GPUDevice.prototype.createShaderModule;
+    GPUDevice.prototype.createShaderModule = function (desc) {
+      const m = orig.call(this, desc);
+      m.getCompilationInfo().then((info) => {
+        const errs = info.messages.filter((x) => x.type === 'error');
+        if (!errs.length) return;
+        const lines = (desc.code || '').split('\n');
+        for (const e of errs) {
+          console.error(`WGSL error in ${desc.label || '(unlabeled)'} @${e.lineNum}:${e.linePos}: ${e.message}\n    ${lines[e.lineNum - 1] || ''}`);
+        }
+      });
+      return m;
+    };
+  }
+</script>
+<canvas id="benilla" tabindex="0"></canvas>
+<div id="stav">Načítám Hero Defense…</div>
+<script>
+  // Nastaveni klienta, ktere je na Windows v promennych prostredi (`benilla_app::webenv`):
+  // slozky Hero Defense na serveru stranky. `dev_query_creds` dovoli zkusebni prihlaseni z adresy
+  // (`?user=&pass=`); stranka pro hrace ho nenastavi.
+  window.__benilla_env = {
+    hd_assets: '/hd/assets',
+    hd_glue: '/hd/glue',
+    dev_query_creds: '1',
+  };
+  const stav = document.getElementById('stav');
+  // Klient hlasi, kdy dobehl start a kdy je videt prvni obrazovka (`webprogress.rs`).
+  window.__benilla_progress = (faze) => {
+    if (faze === 'startup') stav.textContent = 'Připravuji menu…';
+    if (faze === 'ready') stav.remove();
+  };
+  window.addEventListener('error', (e) => {
+    if (!stav.isConnected) return;
+    stav.className = 'chyba';
+    stav.textContent = 'Klient se nespustil: ' + (e.message || e.error);
+  });
+</script>
+<script type="module">
+  import init from './benilla_web.js';
+  import { bind } from './wasi_stubs.js';
+  const stav = document.getElementById('stav');
+  if (!navigator.gpu) {
+    stav.className = 'chyba';
+    stav.textContent = 'Tento prohlížeč neumí WebGPU. Použij aktuální Chrome nebo Edge.';
+  } else {
+    try {
+      // `init()` vytvori modul a tim spusti `start()` (crates/benilla-web); `bind` musi prijit az
+      // potom, kdy uz existuje pamet modulu, do ktere nahrady WASI zapisuji.
+      const w = await init();
+      bind(w.memory);
+    } catch (e) {
+      // winit ukoncuje `run` vyjimkou, kterou preda rizeni smycce prohlizece; to chyba neni.
+      if (!String(e && e.message).includes('Using exceptions for control flow')) {
+        stav.className = 'chyba';
+        stav.textContent = 'Klient se nespustil: ' + (e && e.message || e);
+        throw e;
+      }
+    }
+  }
+</script>
+</html>

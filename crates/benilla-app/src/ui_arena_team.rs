@@ -4,7 +4,8 @@
 //! teams. The verbs read the slots live ([`ArenaTeamView`]); each handler fires its events as it
 //! lands. The VM sorts the roster and owns its selection.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use bevy::prelude::*;
 

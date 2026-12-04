@@ -7,7 +7,8 @@
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use bevy::ecs::schedule::{ExecutorKind, Schedule, SystemKey};
 use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};

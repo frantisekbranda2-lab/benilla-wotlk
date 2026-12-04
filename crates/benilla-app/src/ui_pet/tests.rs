@@ -973,7 +973,8 @@ fn summoning(app: &mut bevy::prelude::App, pet: u64) {
 /// `GetPetTimeRemaining` (`0x5d3180`): the expiry less the tick count as a dword at the call, no expiry `None`, one past it wrapping.
 #[test]
 fn the_time_remaining_is_the_expiry_less_now_as_a_dword() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use web_time::Instant;
     let mut bar = PetBar::default();
     bar.spells.pet_guid = 0x2A;
     assert_eq!(super::bar_live(&bar, None).time_remaining_ms, None);

@@ -210,7 +210,7 @@ impl LiveState for TradeSkillFixture {
     fn trade_skill_cooldown(
         &self,
         spell_id: u32,
-        _anchor: std::time::Instant,
+        _anchor: web_time::Instant,
         _ui_now: f64,
     ) -> Option<(i64, u32, bool)> {
         let r = self.recipe(spell_id)?;

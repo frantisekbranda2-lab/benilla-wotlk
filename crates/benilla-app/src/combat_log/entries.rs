@@ -21,8 +21,8 @@ pub(crate) struct CombatLogClock {
 impl CombatLogClock {
     /// `time()` now and the client clock `at_ms`, taken at a login (`0x7538ec`-`0x753906`).
     pub(super) fn starting(at_ms: u64) -> Self {
-        let epoch_secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let epoch_secs = web_time::SystemTime::now()
+            .duration_since(web_time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
         Self { epoch_secs, at_ms }
     }

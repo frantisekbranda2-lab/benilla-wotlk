@@ -1408,9 +1408,9 @@ fn area_row(name: &str) -> benilla_formats::AreaTableRow {
 
 /// Run frames, the VM's own tick between them, until `done` holds.
 fn until(app: &mut App, what: &str, done: impl Fn(&App) -> bool) {
-    let deadline = std::time::Instant::now() + fake::WAIT;
+    let deadline = web_time::Instant::now() + fake::WAIT;
     while !done(app) {
-        if std::time::Instant::now() >= deadline {
+        if web_time::Instant::now() >= deadline {
             let m = app.world().resource::<GlueMgr>();
             panic!(
                 "timed out waiting for {what}: state {:?}, op {:?}, holder {}, screen {:?}, \

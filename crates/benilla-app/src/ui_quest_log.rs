@@ -2153,7 +2153,7 @@ mod tests {
         assert!(app
             .world()
             .non_send_resource::<rows::RebuildMarks>()
-            .reask_due(std::time::Instant::now()));
+            .reask_due(web_time::Instant::now()));
     }
 
     /// The stack watch walks the rebuilt quest rows (`0x5e1270`): an item a row's quest requires queues `QUEST_LOG_UPDATE` (`0x5e12bc`) and re-asks every giver's status (`0x5e12e5`), with no player only the signal; another item, or a quest in a slot the rebuild skipped, neither.

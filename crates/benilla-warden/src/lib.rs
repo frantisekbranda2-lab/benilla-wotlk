@@ -97,9 +97,9 @@ impl WardenHost for NoHost {
 
 /// Milliseconds since this clock was first read, for a process with no host.
 fn since_first_use_ms() -> u32 {
-    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    static START: OnceLock<web_time::Instant> = OnceLock::new();
     START
-        .get_or_init(std::time::Instant::now)
+        .get_or_init(web_time::Instant::now)
         .elapsed()
         .as_millis() as u32
 }

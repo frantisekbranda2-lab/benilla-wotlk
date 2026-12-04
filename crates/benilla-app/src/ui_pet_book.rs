@@ -12,7 +12,7 @@
 //! for the send, so the book casts spells not on the bar. The autocast verbs set the word inside
 //! their call ([`set_autocast`]).
 
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::prelude::*;
 

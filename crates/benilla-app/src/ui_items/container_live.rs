@@ -187,7 +187,7 @@ impl ContainerLive<'_, '_> {
         lent: &ContainerLent,
         bag: i64,
         guid: u64,
-        (anchor, ui_now): (std::time::Instant, f64),
+        (anchor, ui_now): (web_time::Instant, f64),
     ) -> Option<ContainerSlot> {
         let has_relic_slot = me.unit_class().is_some_and(|c| {
             self.classes
@@ -223,7 +223,7 @@ impl ContainerLive<'_, '_> {
         lent: &ContainerLent,
         bag: i64,
         read: BagRead,
-        clock: (std::time::Instant, f64),
+        clock: (web_time::Instant, f64),
     ) -> Option<Option<ContainerState>> {
         let me = self.me()?;
         let Some(layout) = self.layout(me, lent, bag, read) else {
@@ -253,7 +253,7 @@ impl ContainerLive<'_, '_> {
         bag: i64,
         slot: u32,
         read: BagRead,
-        clock: (std::time::Instant, f64),
+        clock: (web_time::Instant, f64),
     ) -> Option<Option<ContainerSlot>> {
         let me = self.me()?;
         let guid = slot

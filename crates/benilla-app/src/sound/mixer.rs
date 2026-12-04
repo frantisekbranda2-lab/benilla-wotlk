@@ -14,7 +14,10 @@ use bevy::prelude::*;
 use kira::effect::reverb::{ReverbBuilder, ReverbHandle};
 use kira::effect::volume_control::{VolumeControlBuilder, VolumeControlHandle};
 use kira::listener::ListenerHandle;
-use kira::sound::streaming::StreamingSoundData;
+// web_client: kira na wasm32 cely modul `streaming` vynechava (nejsou tam vlakna na dekodovani);
+// nahradni typy se stejnymi jmeny jsou niz.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use kira::sound::streaming::StreamingSoundData;
 use kira::sound::FromFileError;
 use kira::track::{
     SendTrackBuilder, SendTrackHandle, SpatialTrackBuilder, TrackBuilder, TrackHandle,
@@ -33,7 +36,58 @@ pub(crate) use benilla_formats::SoundProvider;
 // Handles crossing the seam. Dropping a sound handle does not stop the sound; dropping a spatial
 // track handle removes the track once its sounds finish, so a fade-then-drop still fades.
 pub(crate) use kira::sound::static_sound::{StaticSoundData, StaticSoundHandle};
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use kira::sound::streaming::StreamingSoundHandle;
+
+/// web_client (podle wenilly): nahrada za [`StreamingSoundData`] na wasm32. "Streamovany" zvuk
+/// (hudba, podkres) se tam dekoduje cely predem jako [`StaticSoundData`] a nosi jen stejne jmeno,
+/// aby `glue.rs` a `zone.rs` vypadaly na obou cilech stejne.
+#[cfg(target_arch = "wasm32")]
+pub(crate) struct StreamingSoundData<Error>(StaticSoundData, std::marker::PhantomData<Error>);
+
+#[cfg(target_arch = "wasm32")]
+impl<Error> StreamingSoundData<Error> {
+    pub(crate) fn volume(self, volume: impl Into<kira::Value<Decibels>>) -> Self {
+        Self(self.0.volume(volume), self.1)
+    }
+    pub(crate) fn loop_region(self, region: impl kira::sound::IntoOptionalRegion) -> Self {
+        Self(self.0.loop_region(region), self.1)
+    }
+    pub(crate) fn fade_in_tween(self, tween: impl Into<Option<Tween>>) -> Self {
+        Self(self.0.fade_in_tween(tween), self.1)
+    }
+}
+
+/// web_client: nahrada za [`StreamingSoundHandle`] na wasm32, nad [`StaticSoundHandle`].
+#[cfg(target_arch = "wasm32")]
+pub(crate) struct StreamingSoundHandle<Error>(StaticSoundHandle, std::marker::PhantomData<Error>);
+
+#[cfg(target_arch = "wasm32")]
+#[allow(dead_code)]
+impl<Error> StreamingSoundHandle<Error> {
+    pub(crate) fn set_volume(&mut self, volume: impl Into<kira::Value<Decibels>>, tween: Tween) {
+        self.0.set_volume(volume, tween);
+    }
+    pub(crate) fn state(&self) -> kira::sound::PlaybackState {
+        self.0.state()
+    }
+    pub(crate) fn position(&self) -> f64 {
+        self.0.position()
+    }
+    pub(crate) fn stop(&mut self, tween: Tween) {
+        self.0.stop(tween);
+    }
+    pub(crate) fn pause(&mut self, tween: Tween) {
+        self.0.pause(tween);
+    }
+    pub(crate) fn resume(&mut self, tween: Tween) {
+        self.0.resume(tween);
+    }
+    /// Hotovy zvuk nema dekoder, ktery by mohl za behu selhat.
+    pub(crate) fn pop_error(&mut self) -> Option<Error> {
+        None
+    }
+}
 pub(crate) use kira::track::SpatialTrackHandle;
 
 /// A zero-duration tween, for a change that is a step (a reverb preset switch is instant); the
@@ -113,6 +167,11 @@ pub(crate) struct Mixer {
 impl Mixer {
     /// Open `device` (`None` is the system default); without one the caller runs silent.
     pub(crate) fn new(probe_dir: Option<&Path>, device: Option<String>) -> Result<Self> {
+        // web_client: vlastni vystupni vrstva potrebuje vlakna, ktera v prohlizeci nejsou. Nez
+        // prijde vystup pres Web Audio (faze 2), bezi klient v prohlizeci bez zvuku.
+        if cfg!(target_arch = "wasm32") {
+            anyhow::bail!("zvuk v prohlizeci zatim neni");
+        }
         // The tap's WAV header and the limiter's delay line are sized at build time.
         let sample_rate = output::probe_sample_rate();
         let backend_settings = OutputSettings {
@@ -361,6 +420,7 @@ impl Mixer {
     }
 
     /// Decode-stream a long sound (music, an ambience bed) on the main track.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn play_stream(
         &mut self,
         data: StreamingSoundData<FromFileError>,
@@ -368,6 +428,19 @@ impl Mixer {
         self.manager
             .play(data)
             .map_err(|e| anyhow::anyhow!("play stream: {e}"))
+    }
+
+    /// web_client: na wasm32 je `data` uz dekodovany [`StaticSoundData`] se jmenem streamu.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn play_stream(
+        &mut self,
+        data: StreamingSoundData<FromFileError>,
+    ) -> Result<StreamingSoundHandle<FromFileError>> {
+        let handle = self
+            .manager
+            .play(data.0)
+            .map_err(|e| anyhow::anyhow!("play stream: {e}"))?;
+        Ok(StreamingSoundHandle(handle, std::marker::PhantomData))
     }
 }
 
@@ -546,13 +619,23 @@ pub(crate) fn sfx_from_bytes(bytes: Vec<u8>) -> Result<StaticSoundData> {
 }
 
 /// Wrap compressed audio bytes for decode-streaming ([`stream_from_source`]).
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn stream_from_bytes(bytes: Vec<u8>) -> Result<StreamingSoundData<FromFileError>> {
     let len = bytes.len() as u64;
     stream_from_source(std::io::Cursor::new(bytes), len)
 }
 
+/// web_client: na wasm32 neni dekodovaci vlakno, bajty se dekoduji cele hned.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn stream_from_bytes(bytes: Vec<u8>) -> Result<StreamingSoundData<FromFileError>> {
+    StaticSoundData::from_cursor(std::io::Cursor::new(bytes))
+        .map(|data| StreamingSoundData(data, std::marker::PhantomData))
+        .context("opening stream")
+}
+
 /// Open a decode-stream over `len` bytes of `source`: its header is read here, on the calling
 /// thread, and the rest on kira's decode thread as it plays, behind [`PromotingSource`].
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn stream_from_source<R>(
     source: R,
     len: u64,
@@ -574,6 +657,7 @@ where
 /// A stream's bytes, whose first read on a thread once the stream is built promotes that thread
 /// to user-interactive QoS: kira's decode thread starts at default QoS, below the world-entry
 /// burst, and a starved decoder crackles without tripping any [`MixHealth`] meter.
+#[cfg(not(target_arch = "wasm32"))]
 struct PromotingSource<R> {
     inner: R,
     len: u64,
@@ -581,6 +665,7 @@ struct PromotingSource<R> {
     armed: Arc<AtomicBool>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl<R> PromotingSource<R> {
     fn promote(&self) {
         if self.armed.load(Ordering::Relaxed) {
@@ -590,6 +675,7 @@ impl<R> PromotingSource<R> {
 }
 
 /// Once-per-thread promotion latch for [`PromotingSource`].
+#[cfg(not(target_arch = "wasm32"))]
 fn promote_decode_thread() {
     std::thread_local! {
         static PROMOTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -608,6 +694,7 @@ fn promote_decode_thread() {
     });
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl<R: std::io::Read> std::io::Read for PromotingSource<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         self.promote();
@@ -615,6 +702,7 @@ impl<R: std::io::Read> std::io::Read for PromotingSource<R> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl<R: std::io::Seek> std::io::Seek for PromotingSource<R> {
     fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
         self.promote();
@@ -622,6 +710,7 @@ impl<R: std::io::Seek> std::io::Seek for PromotingSource<R> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl<R> symphonia::core::io::MediaSource for PromotingSource<R>
 where
     R: std::io::Read + std::io::Seek + Send + Sync,
@@ -660,7 +749,7 @@ enum Phase {
     Idle,
     /// Audible, the position not yet moved off `pos`: the spin-up, not counted.
     Starting {
-        since: std::time::Instant,
+        since: web_time::Instant,
         pos: f64,
         warned: bool,
     },
@@ -668,7 +757,7 @@ enum Phase {
     /// the reported span are one interval.
     Running {
         last_pos: f64,
-        window_start: std::time::Instant,
+        window_start: web_time::Instant,
     },
 }
 
@@ -701,7 +790,7 @@ impl StreamWatch {
     pub(crate) fn feed(&mut self, handle: &StreamingSoundHandle<FromFileError>, dt: f64) {
         use kira::sound::PlaybackState as S;
         let audible = matches!(handle.state(), S::Playing | S::Stopping);
-        match self.observe(audible, handle.position(), dt, std::time::Instant::now()) {
+        match self.observe(audible, handle.position(), dt, web_time::Instant::now()) {
             Some(Verdict::Starved {
                 lost,
                 counted,
@@ -742,7 +831,7 @@ impl StreamWatch {
     }
 
     /// Open a counting window: position baseline and wall origin together.
-    fn begin(&mut self, pos: f64, now: std::time::Instant) {
+    fn begin(&mut self, pos: f64, now: web_time::Instant) {
         self.phase = Phase::Running {
             last_pos: pos,
             window_start: now,
@@ -756,7 +845,7 @@ impl StreamWatch {
         audible: bool,
         pos: f64,
         dt: f64,
-        now: std::time::Instant,
+        now: web_time::Instant,
     ) -> Option<Verdict> {
         // Stopped or paused: the position legitimately holds.
         if !audible {
@@ -1288,14 +1377,14 @@ pub(super) mod tests {
         );
     }
 
-    fn wall(t0: std::time::Instant, secs: f64) -> std::time::Instant {
+    fn wall(t0: web_time::Instant, secs: f64) -> web_time::Instant {
         t0 + std::time::Duration::from_secs_f64(secs)
     }
 
     #[test]
     fn stream_watch_accounts_freezes_not_swaps() {
         let dt = 1.0 / 60.0;
-        let t0 = std::time::Instant::now();
+        let t0 = web_time::Instant::now();
 
         let mut w = StreamWatch::new("test");
         let mut pos = 0.0;
@@ -1379,7 +1468,7 @@ pub(super) mod tests {
     #[test]
     fn stream_watch_spans_the_window_it_counted() {
         let dt = 1.0 / 60.0;
-        let t0 = std::time::Instant::now();
+        let t0 = web_time::Instant::now();
         let hitch = 0.298;
         let mut w = StreamWatch::new("test");
 
@@ -1428,7 +1517,7 @@ pub(super) mod tests {
     #[test]
     fn stream_watch_does_not_charge_a_stream_for_starting() {
         let dt = 1.0 / 60.0;
-        let t0 = std::time::Instant::now();
+        let t0 = web_time::Instant::now();
         let hitch = 0.298;
         let first_sample = 0.233;
         // Position as the handle reports it: 0 until the first sample, then wall time.
@@ -1476,7 +1565,7 @@ pub(super) mod tests {
     #[test]
     fn stream_watch_names_a_stream_that_never_starts() {
         let dt = 1.0 / 60.0;
-        let t0 = std::time::Instant::now();
+        let t0 = web_time::Instant::now();
         let mut w = StreamWatch::new("test");
         let mut waited = Vec::new();
         for i in 0..600 {
@@ -1643,9 +1732,9 @@ pub(super) mod tests {
             r.process(&mut out, 2);
             out.iter().step_by(2).copied().collect()
         };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = web_time::Instant::now() + std::time::Duration::from_secs(5);
         let mut lead = render(1);
-        while lead[0] == 0.0 && std::time::Instant::now() < deadline {
+        while lead[0] == 0.0 && web_time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(20));
             lead = render(1);
         }
@@ -1743,10 +1832,10 @@ pub(super) mod tests {
         manager: &mut AudioManager<kira::backend::mock::MockBackend>,
         h: &StreamingSoundHandle<FromFileError>,
     ) -> bool {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = web_time::Instant::now() + std::time::Duration::from_secs(5);
         let backend = manager.backend_mut();
         while h.state() != kira::sound::PlaybackState::Stopped
-            && std::time::Instant::now() < deadline
+            && web_time::Instant::now() < deadline
         {
             backend.on_start_processing();
             backend.process();

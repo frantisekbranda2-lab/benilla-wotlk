@@ -16,7 +16,8 @@
 
 #[cfg(test)]
 use benilla_ui::script::UiScript;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use bevy::prelude::*;
 

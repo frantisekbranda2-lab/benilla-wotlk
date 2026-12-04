@@ -704,7 +704,7 @@ fn a_batched_entry_logs_backdated_by_its_offset() {
     use benilla_protocol::messages::SpellHealLog;
     use benilla_protocol::{ServerPacket, SessionEvent};
     let mut app = rig();
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     let mut time = Time::<bevy::time::Real>::new(start);
     // The first update only seats the clock; the second advances it.
     time.update_with_instant(start);

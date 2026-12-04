@@ -1143,9 +1143,9 @@ impl WorldSession {
     /// Log out to character select, waiting up to `timeout`; needs a socket read timeout.
     pub fn logout(&mut self, timeout: std::time::Duration) -> Result<()> {
         self.send(opcode::CMSG_LOGOUT_REQUEST, &[])?;
-        let deadline = std::time::Instant::now() + timeout;
+        let deadline = web_time::Instant::now() + timeout;
         let mut denied = false;
-        while std::time::Instant::now() < deadline {
+        while web_time::Instant::now() < deadline {
             match self.recv() {
                 Ok(ServerPacket::LogoutComplete) => return Ok(()),
                 Ok(ServerPacket::LogoutResponse { reason, .. }) => {

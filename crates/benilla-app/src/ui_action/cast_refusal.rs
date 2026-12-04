@@ -2,7 +2,7 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use std::time::Instant;
+use web_time::Instant;
 
 use benilla_ui::script::UiScript;
 

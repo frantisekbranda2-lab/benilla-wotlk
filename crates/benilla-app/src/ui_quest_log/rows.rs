@@ -88,7 +88,7 @@ pub(crate) struct RebuildMarks {
     /// The quest ids of the last rebuild's quest rows (`0x5e6ad6`), which the stack watch walks (`0x5e1270`).
     quest_rows: Vec<u32>,
     /// When the rebuild next asks the time (`0x5dff77`), `None` once asked (`0x5e6daa`).
-    reask: Option<std::time::Instant>,
+    reask: Option<web_time::Instant>,
 }
 
 impl RebuildMarks {
@@ -108,17 +108,17 @@ impl RebuildMarks {
     }
 
     /// The time response arms the re-ask (`0x5dff77`).
-    pub(crate) fn arm_reask(&mut self, at: Option<std::time::Instant>) {
+    pub(crate) fn arm_reask(&mut self, at: Option<web_time::Instant>) {
         self.reask = at;
     }
 
     /// Whether the re-ask is armed and due (`0x5e6df6`-`0x5e6dfc`, `0x5e6d60`-`0x5e6d77`).
-    pub(crate) fn reask_due(&self, now: std::time::Instant) -> bool {
+    pub(crate) fn reask_due(&self, now: web_time::Instant) -> bool {
         self.reask.is_some_and(|at| now >= at)
     }
 
     /// The rebuild's tail: a due re-ask is disarmed (`0x5e6daa`); whether it was, so the tail sends `CMSG_QUERY_TIME` (`0x5e6d79`).
-    fn take_due_reask(&mut self, now: std::time::Instant) -> bool {
+    fn take_due_reask(&mut self, now: web_time::Instant) -> bool {
         let due = self.reask_due(now);
         if due {
             self.reask = None;
@@ -164,7 +164,7 @@ impl QuestRowLive<'_, '_> {
 
     /// `GetQuestResetTime`'s due re-ask runs the rebuild in the call (`0x5e6dee`-`0x5e6e00`).
     pub(crate) fn rebuild_if_reask_due(&self, w: RowWrites) -> Option<QuestLogPlan> {
-        if !w.marks.reask_due(std::time::Instant::now()) {
+        if !w.marks.reask_due(web_time::Instant::now()) {
             return None;
         }
         let (Some((store, _)), Some(objects)) = (self.me.iter().next(), self.objects.as_ref())
@@ -536,7 +536,7 @@ fn plan(p: PlanInputs) -> Option<QuestLogPlan> {
         rows: table,
         old_sort_types,
         new_sort_types,
-        query_time: marks.take_due_reask(std::time::Instant::now()),
+        query_time: marks.take_due_reask(web_time::Instant::now()),
     })
 }
 

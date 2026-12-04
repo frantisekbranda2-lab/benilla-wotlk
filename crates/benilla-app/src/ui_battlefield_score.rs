@@ -7,7 +7,8 @@
 //! name cache when called (`0x54be90`), through the live view.
 
 use std::collections::HashSet;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use bevy::prelude::*;
 

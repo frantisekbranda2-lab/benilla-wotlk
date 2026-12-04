@@ -18,6 +18,16 @@ pub fn read_under(root: &std::path::Path, rel: &str) -> Option<Vec<u8>> {
     if rel.components().any(|c| !matches!(c, Component::Normal(_))) {
         return None;
     }
+    // web_client: v prohlizeci se slozka neprochazi; soubor vyda server stranky, ktery jmena
+    // porovnava bez ohledu na velikost pismen sam.
+    #[cfg(target_arch = "wasm32")]
+    return crate::web_saved::read_loose(&root.join(rel)).ok();
+    #[cfg(not(target_arch = "wasm32"))]
+    read_under_fs(root, rel)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_under_fs(root: &std::path::Path, rel: &std::path::Path) -> Option<Vec<u8>> {
     let mut path = root.to_path_buf();
     for component in rel.components() {
         let name = component.as_os_str();

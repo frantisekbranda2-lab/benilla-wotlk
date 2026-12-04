@@ -1,6 +1,6 @@
 //! The app half of the verbs behind the stock `StaticPopup.lua` dialogs for the instance boot countdown and the area spirit healer's wave: their state, which the verbs read live, and the events their packet handlers fire (`0x513ad0`, `0x524b10`); the battleground queue is `crate::ui_battlefield`'s.
 
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::ecs::system::NonSendMut;
 use bevy::prelude::*;
@@ -412,7 +412,7 @@ mod net {
             let Some(mut boot) = world.get_resource_mut::<InstanceBoot>() else {
                 return;
             };
-            let event = boot.set(delay_ms, std::time::Instant::now());
+            let event = boot.set(delay_ms, web_time::Instant::now());
             if let Some(mut ui) = world.get_resource_mut::<UiEvents>() {
                 ui.fire(event, Vec::new());
             }
@@ -429,7 +429,7 @@ mod net {
         }
         let arms = world
             .get_non_send_resource_mut::<AreaSpiritHealer>()
-            .is_some_and(|mut s| s.on_time(healer, ms, std::time::Instant::now()));
+            .is_some_and(|mut s| s.on_time(healer, ms, web_time::Instant::now()));
         if let (true, Some(mut ui)) = (arms, world.get_resource_mut::<UiEvents>()) {
             ui.fire("AREA_SPIRIT_HEALER_IN_RANGE", Vec::new());
         }

@@ -756,7 +756,7 @@ pub(super) fn resolve_slot(
     names: &crate::names::NameCache,
     // Reading a charter's record is what queries it.
     petitions: Option<&crate::ui_petition::PetitionState>,
-    now: std::time::Instant,
+    now: web_time::Instant,
     ui_now: f64,
     // The class's `ChrClasses.dbc` relic flag, which decides slot 17 for every fit-rule read.
     has_relic_slot: bool,

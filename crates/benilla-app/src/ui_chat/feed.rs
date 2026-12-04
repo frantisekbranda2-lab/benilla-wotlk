@@ -1362,8 +1362,8 @@ fn build(In((item, script, passes)): In<(ChatLine, UiScript, bool)>, p: AddParam
                 zone_channel: event.zone_channel_id,
                 text: text.clone(),
                 line_id: 0,
-                time: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
+                time: web_time::SystemTime::now()
+                    .duration_since(web_time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_secs() as u32),
             };
             // The bubble gets the same text, a monster's say and yell with `%%` read as `%`
@@ -1827,8 +1827,8 @@ fn composed_record(event: &ChatEvent) -> Option<benilla_ui::script::ChatRecord> 
         zone_channel: event.zone_channel_id,
         text: event.text.clone(),
         line_id: 0,
-        time: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        time: web_time::SystemTime::now()
+            .duration_since(web_time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as u32),
     })
 }

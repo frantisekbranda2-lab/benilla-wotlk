@@ -11,7 +11,8 @@
 use crate::ui_chat::ChatSink as _;
 #[cfg(test)]
 use benilla_ui::script::UiScript;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use benilla_protocol::messages::{
     EncounterUnitUpdate, InstanceLockWarning, InstanceResetFailure, RaidInstanceMessage,

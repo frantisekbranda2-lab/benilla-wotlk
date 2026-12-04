@@ -186,10 +186,10 @@ fn the_next_login_is_accepted_after_the_realm_list_closes_or_stands() {
     fake::login(&cycles, &realmd.addr);
     assert!(!next_list(&cycles.events).1);
     assert_eq!(realmd.logons(), 3);
-    let deadline = std::time::Instant::now() + WAIT;
+    let deadline = web_time::Instant::now() + WAIT;
     while realmd.open() > 1 {
         assert!(
-            std::time::Instant::now() < deadline,
+            web_time::Instant::now() < deadline,
             "the superseded links stay open: {}",
             realmd.open()
         );
@@ -319,10 +319,10 @@ fn leave_drops_the_world_session_and_keeps_the_logon() {
     ));
     assert_eq!(world.open(), 1);
     cycles.realm.send(RealmRequest::Leave).unwrap();
-    let deadline = std::time::Instant::now() + WAIT;
+    let deadline = web_time::Instant::now() + WAIT;
     while world.open() != 0 {
         assert!(
-            std::time::Instant::now() < deadline,
+            web_time::Instant::now() < deadline,
             "the world session is still open"
         );
         thread::sleep(std::time::Duration::from_millis(10));
@@ -372,9 +372,9 @@ fn the_park_serves_its_requests_in_the_order_they_were_made() {
 
 /// Wait for `done`, up to the tests' bound.
 fn wait_until(done: impl Fn() -> bool, what: &str) {
-    let deadline = std::time::Instant::now() + WAIT;
+    let deadline = web_time::Instant::now() + WAIT;
     while !done() {
-        assert!(std::time::Instant::now() < deadline, "timed out: {what}");
+        assert!(web_time::Instant::now() < deadline, "timed out: {what}");
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
 }

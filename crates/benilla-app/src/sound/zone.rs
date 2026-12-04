@@ -25,7 +25,8 @@ use anyhow::Context;
 use bevy::prelude::*;
 use bevy::tasks::futures_lite::future;
 use bevy::tasks::{block_on, IoTaskPool, Task};
-use kira::sound::streaming::StreamingSoundData;
+// web_client: na wasm32 nahradni typ z `mixer` (kira tam `streaming` nema).
+use super::mixer::StreamingSoundData;
 use kira::sound::FromFileError;
 
 use benilla_formats::{AreaSoundCatalog, Chain};
@@ -810,6 +811,7 @@ fn poll_bed_open(zone: &mut ZoneAudio) -> Option<OpenedBed> {
 /// the reference opens a bed with `FSOUND_Stream_Open` in mode `0x82002`, its `0x2` the loop bit,
 /// and loop count −1, reading through its MPQ file callbacks. The chain's lock covers the archive
 /// lookup alone.
+#[cfg(not(target_arch = "wasm32"))]
 fn open_bed(chain: &Mutex<Chain>, path: &str) -> anyhow::Result<StreamingSoundData<FromFileError>> {
     let archive = chain.lock_recover().archive_for(path)?;
     let file = archive
@@ -817,6 +819,13 @@ fn open_bed(chain: &Mutex<Chain>, path: &str) -> anyhow::Result<StreamingSoundDa
         .with_context(|| format!("opening {path} in {}", archive.path().display()))?;
     let len = file.size();
     Ok(mixer::stream_from_source(file, len)?.loop_region(..))
+}
+
+/// web_client: v prohlizeci nejsou archivy, podkres se precte cely pres HTTP a dekoduje hned.
+#[cfg(target_arch = "wasm32")]
+fn open_bed(chain: &Mutex<Chain>, path: &str) -> anyhow::Result<StreamingSoundData<FromFileError>> {
+    let bytes = chain.lock_recover().read(path)?;
+    Ok(mixer::stream_from_bytes(bytes)?.loop_region(..))
 }
 
 /// The frame the next bed's open lands: the old bed fades out over the swap's `fade_ms` and the new
@@ -1170,7 +1179,8 @@ mod tests {
     use kira::sound::streaming::StreamingSoundData;
     use kira::sound::{FromFileError, PlaybackState};
     use std::sync::{mpsc, Arc, Mutex};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    use web_time::Instant;
 
     /// A kit of `files`, of which only the `present` ones open, picked uniformly per attempt as
     /// the reference's weighted pick does: every attempt is logged in `tried`.

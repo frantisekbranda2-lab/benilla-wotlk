@@ -414,7 +414,7 @@ impl LiveState for View {
     fn pet_action(
         &self,
         index: usize,
-        _anchor: std::time::Instant,
+        _anchor: web_time::Instant,
         _ui_now: f64,
     ) -> Option<PetActionView> {
         PET.with(|p| p.borrow().pet_slots.get(index).cloned())
@@ -473,7 +473,7 @@ impl LiveState for View {
         })
     }
 
-    fn pet_book(&self, _: std::time::Instant, _: f64) -> Option<PetBookState> {
+    fn pet_book(&self, _: web_time::Instant, _: f64) -> Option<PetBookState> {
         PET.with(|p| p.borrow().pet_book.clone())
     }
 

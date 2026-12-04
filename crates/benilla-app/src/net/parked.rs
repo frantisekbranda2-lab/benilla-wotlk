@@ -4,7 +4,8 @@
 //! (`0x4d48c0`), or 10 s after when a new object of that type is made (`0x4d4930`).
 
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use benilla_protocol::{EntityKind, ObjectFields};
 use benilla_world::vis_chain::VisChainOnly;

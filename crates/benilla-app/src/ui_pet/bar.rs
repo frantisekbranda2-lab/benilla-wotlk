@@ -1,6 +1,6 @@
 //! The pet action bar as its verbs read it at the call: the ten packed words of the last `SMSG_PET_SPELLS`, which the server owns whole, each resolved into a `PetActionView` when a verb asks (`0x5d4ec0`).
 
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::prelude::*;
 

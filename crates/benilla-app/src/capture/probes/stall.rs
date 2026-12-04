@@ -13,7 +13,7 @@
 //! `virt_dt`, after the frame pacer; `clamped=1` is a frame that lost time on the way there.
 
 use core::time::Duration;
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::prelude::*;
 use bevy::time::Virtual;

@@ -1,0 +1,33 @@
+[package]
+name = "benilla-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Vstupni bod klienta pro prohlizec (wasm32): `#[wasm_bindgen(start)]` spusti benilla-app v platne stranky `web/index.html`. Podle wenilly (crates/wenilla)."
+
+[lints]
+workspace = true
+
+[features]
+# Ktere rozhrani grafiky stranka pouzije. Svet potrebuje WebGPU (Chrome, Edge); WebGL2 staci jen
+# na obrazovky menu. `web/build.sh` zapina `webgpu`.
+webgl2 = ["benilla-app/webgl2"]
+webgpu = ["benilla-app/webgpu"]
+
+[lib]
+crate-type = ["cdylib"]
+# Zadne testy: sestaveni testu by pri kazdem commitu znovu linkovalo celou aplikaci.
+test = false
+doctest = false
+
+[dependencies]
+# `default-features = false`, jinak by se do stranky pribalily vyvojove nastroje (`dev`).
+benilla-app = { path = "../benilla-app", default-features = false }
+# Presne ta verze, kterou ma nastroj wasm-bindgen (`tools/wasm-bindgen-cli`); jina dvojice vyrobi
+# nefunkcni lepidlo.
+wasm-bindgen = "=0.2.122"
+# Pad v Rustu se vypise do konzole prohlizece i se zpravou, ne jen jako "unreachable executed".
+console_error_panic_hook = "0.1"
+
+[build-dependencies]
+benilla-buildstamp = { path = "../benilla-buildstamp" }

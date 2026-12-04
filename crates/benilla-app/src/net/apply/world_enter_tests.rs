@@ -157,7 +157,7 @@ fn a_create_unseeds_the_played_clock() {
     let first = self_create(&mut app);
     app.update();
     app.world_mut().resource_mut::<crate::net::PlayedClock>().0 =
-        Some((360_000, std::time::Instant::now()));
+        Some((360_000, web_time::Instant::now()));
     app.update();
     assert_eq!(
         app.world().resource::<crate::net::PlayedClock>().now(),

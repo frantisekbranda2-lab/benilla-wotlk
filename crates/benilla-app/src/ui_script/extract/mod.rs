@@ -36,7 +36,7 @@ fn report_patch_check(matched: bool) {
     use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
     static HITS: AtomicU64 = AtomicU64::new(0);
     static MISSES: AtomicU64 = AtomicU64::new(0);
-    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    static LAST: std::sync::Mutex<Option<web_time::Instant>> = std::sync::Mutex::new(None);
     if matched {
         HITS.fetch_add(1, Relaxed);
     } else {
@@ -45,7 +45,7 @@ fn report_patch_check(matched: bool) {
     }
     let Ok(mut last) = LAST.lock() else { return };
     if last.is_none_or(|t| t.elapsed().as_secs() >= 5) {
-        *last = Some(std::time::Instant::now());
+        *last = Some(web_time::Instant::now());
         info!(
             "[ui-verify] patch checks: {} matched, {} missed",
             HITS.load(Relaxed),
@@ -494,7 +494,7 @@ pub(crate) struct TickLocals {
 }
 
 /// One frame's window and clock reads: width, height, DPI, delta, anchor, cost wanted, UI scale.
-type TickRead = (f32, f32, f32, f32, std::time::Instant, bool, f32);
+type TickRead = (f32, f32, f32, f32, web_time::Instant, bool, f32);
 
 /// The UI pass's first half, before `WorldStage::Input` because the camera reads the UI hover:
 /// screen size, `tick`, the measure round-trip, `resolve` and the script errors. The quads are
@@ -519,7 +519,7 @@ pub(crate) fn tick_script(
                     window.height(),
                     dpi,
                     i.time.delta_secs(),
-                    i.time.last_update().unwrap_or_else(std::time::Instant::now),
+                    i.time.last_update().unwrap_or_else(web_time::Instant::now),
                     i.ui_cost_wanted.0,
                     i.ui_scale.0,
                 );
@@ -592,14 +592,14 @@ fn tick_lent(
         // Per frame: both halves' measure passes add to these, and only this zeroes them.
         ui_cost.measured = 0;
         ui_cost.measured_texts.clear();
-        let mut t_mark = cost_on.then(std::time::Instant::now);
+        let mut t_mark = cost_on.then(bevy::platform::time::Instant::now);
         // μs since the previous mark, re-armed; nothing with the meter off.
         let mut lap = move || -> u128 {
             if !cost_on {
                 return 0;
             }
             t_mark
-                .replace(std::time::Instant::now())
+                .replace(bevy::platform::time::Instant::now())
                 .map_or(0, |t| t.elapsed().as_micros())
         };
         script.epoch_trace_phase("tick");
@@ -748,7 +748,7 @@ struct PaintStart {
     measured_any: bool,
     cost_on: bool,
     printing: bool,
-    t_mark: Option<std::time::Instant>,
+    t_mark: Option<web_time::Instant>,
 }
 
 /// The paint's first measure, of what was written since the tick half; `None` when the pass
@@ -793,7 +793,7 @@ fn paint_measure(
         measured_any,
         cost_on,
         printing,
-        t_mark: cost_on.then(std::time::Instant::now),
+        t_mark: cost_on.then(web_time::Instant::now),
     })
 }
 
@@ -872,7 +872,7 @@ fn paint_extract(
             return 0;
         }
         t_mark
-            .replace(std::time::Instant::now())
+            .replace(web_time::Instant::now())
             .map_or(0, |t| t.elapsed().as_micros())
     };
     // Folded into the tick half's own measure figure: one frame, one row.

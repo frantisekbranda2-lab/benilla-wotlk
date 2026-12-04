@@ -168,7 +168,7 @@ pub(crate) struct AccountData {
 
 /// The MD5 of a file's bytes; a missing or empty file is all zero (`0x6b8ca0`).
 fn md5_of(path: Option<&Path>) -> [u8; 16] {
-    match path.and_then(|p| std::fs::read(p).ok()) {
+    match path.and_then(|p| crate::local_state::read(p).ok()) {
         Some(bytes) if !bytes.is_empty() => Md5::digest(&bytes).into(),
         _ => [0; 16],
     }
@@ -248,7 +248,7 @@ impl AccountData {
         };
         let Some(bytes) = dir
             .as_ref()
-            .and_then(|d| std::fs::read(d.join(CHECKSUMS)).ok())
+            .and_then(|d| crate::local_state::read(&d.join(CHECKSUMS)).ok())
         else {
             return Vec::new();
         };
@@ -316,7 +316,7 @@ impl AccountData {
         }
         Some(
             self.file(slot)
-                .and_then(|p| std::fs::read(p).ok())
+                .and_then(|p| crate::local_state::read(&p).ok())
                 .unwrap_or_default(),
         )
     }
@@ -407,7 +407,7 @@ impl AccountData {
     fn upload(&mut self, slot: usize) {
         let bytes = self
             .cache_file(slot)
-            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|p| crate::local_state::read(&p).ok())
             .unwrap_or_default();
         let time = self.clock;
         self.clock = self.clock.wrapping_add(1);

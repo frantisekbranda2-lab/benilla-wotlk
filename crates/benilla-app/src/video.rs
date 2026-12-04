@@ -30,7 +30,10 @@ pub(crate) fn novsync_env() -> bool {
 /// Whether this run sizes its own window (a capture, a background run) and so stays windowed.
 /// Session-only: `gxWindow`/`gxResolution` are env-overridden while it holds, never saved over.
 pub(crate) fn windowed_env() -> bool {
-    std::env::var_os("WOW_WIN").is_some()
+    // web_client: v prohlizeci patri velikost i rezim platna strance (`fit_canvas_to_parent`);
+    // o celou obrazovku by prohlizec zadal az pri prvnim kliknuti.
+    cfg!(target_arch = "wasm32")
+        || std::env::var_os("WOW_WIN").is_some()
         || std::env::var_os("WOW_CAPTURE").is_some()
         || std::env::var_os("WOW_CAPTURE_UI").is_some()
         || benilla_world::bgwin::background_run()
@@ -1156,6 +1159,10 @@ fn apply_window_mode(
         }
     }
     if !cfg.is_changed() && !forced && !first_monitor {
+        return;
+    }
+    // web_client: platno ma velikost sveho rodice na strance, rezim ani rozmer se mu nevnucuje.
+    if cfg!(target_arch = "wasm32") {
         return;
     }
     let Ok((entity, mut window)) = windows.single_mut() else {

@@ -135,13 +135,13 @@ impl super::UiScript {
     /// walk ([`Self::update_walk`]), the layout drained again, then the hover re-pick; then the
     /// model panes' paint callbacks.
     pub fn tick(&mut self, elapsed: f32) {
-        self.tick_anchored(elapsed, std::time::Instant::now());
+        self.tick_anchored(elapsed, web_time::Instant::now());
     }
 
     /// [`Self::tick`], its `GetTime` clock anchored at `anchor`, the host's instant whose steps the
     /// clock's deltas are: every stored `Instant` then maps onto `GetTime` alike at every read, as
     /// the reference's stored starts do.
-    pub fn tick_anchored(&mut self, elapsed: f32, anchor: std::time::Instant) {
+    pub fn tick_anchored(&mut self, elapsed: f32, anchor: web_time::Instant) {
         // The clock is no extract input and a drained queue is no change: the mutation count
         // stands ([`ModelCell`]); the events fired below bump it through their verbs.
         let quiet = self.visual_epoch();

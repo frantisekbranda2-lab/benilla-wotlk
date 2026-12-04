@@ -4,7 +4,8 @@
 //! `WORLD_MAP_NAME_UPDATE` from its answer, once per ask (`0x5496c0`).
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;

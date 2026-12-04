@@ -18,7 +18,8 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use benilla_protocol::messages::{
     MoveMode, CLASSIC_CAN_FLY, CLASSIC_DISABLE_GRAVITY, CLASSIC_FLYING,

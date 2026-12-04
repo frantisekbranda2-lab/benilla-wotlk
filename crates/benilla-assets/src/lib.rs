@@ -77,6 +77,13 @@ pub const MPQ_SOURCE: &str = "mpq";
 /// A Bevy [`AssetReader`] over the MPQ patch chain; every clone shares the one open [`Chain`].
 #[derive(Clone)]
 pub struct MpqAssetReader {
+    // On `wasm32` this field is written (by `open`, so a caller building one behaves identically
+    // on both targets) but never read: `read` below talks to the web host directly with an async
+    // `fetch` rather than through `Chain`'s synchronous `XMLHttpRequest`, because `AssetReader` is
+    // already async everywhere Bevy calls it and blocking the main thread inside an `async fn`
+    // would be silly when it doesn't have to (`Chain::read`'s sync XHR exists for the ~60 call
+    // sites that read the chain synchronously off the main thread, which this isn't one of).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     chain: Arc<Chain>,
 }
 

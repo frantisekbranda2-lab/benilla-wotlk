@@ -19,4 +19,6 @@ pub mod source;
 pub mod status;
 pub mod strings;
 pub mod toc;
+#[cfg(target_arch = "wasm32")]
+pub mod web_saved;
 pub mod widget;

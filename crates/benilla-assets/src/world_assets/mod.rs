@@ -123,7 +123,7 @@ fn decode_sprite(
             }
         }
         if let Some(file) = loose_root.and_then(|root| loose_addon_file(root, candidate)) {
-            if let Ok(decoded) = std::fs::read(&file)
+            if let Ok(decoded) = benilla_formats::web::read_loose(&file)
                 .map_err(anyhow::Error::from)
                 .and_then(|bytes| decode_sprite_bytes(&bytes))
             {
@@ -185,12 +185,13 @@ pub fn read_chain_or_loose(
         return Some(bytes);
     }
     let file = loose_addon_file(loose_root?, &normalize_path(path))?;
-    std::fs::read(file).ok()
+    benilla_formats::web::read_loose(&file).ok()
 }
 
 /// Map a normalized `interface\addons\…` path onto a file under the addon root, matching each
 /// component case-insensitively as the Windows reference does; a dot-component is refused, so a
 /// path cannot escape the root.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn loose_addon_file(root: &Path, candidate: &str) -> Option<PathBuf> {
     let rel = candidate.strip_prefix("interface\\addons\\")?;
     let mut at = root.to_path_buf();
@@ -211,6 +212,22 @@ pub fn loose_addon_file(root: &Path, candidate: &str) -> Option<PathBuf> {
         at = found.path();
     }
     at.is_file().then_some(at)
+}
+
+/// web_client: v prohlizeci se slozka addonu neprochazi. Slozky v ceste porovna server stranky bez
+/// ohledu na velikost pismen sam, existenci souboru rekne vypis jeho slozky
+/// ([`benilla_formats::web::loose_file_in`]).
+#[cfg(target_arch = "wasm32")]
+pub fn loose_addon_file(root: &Path, candidate: &str) -> Option<PathBuf> {
+    let rel = candidate.strip_prefix("interface\\addons\\")?;
+    if rel.split('\\').any(|c| c.is_empty() || c.starts_with('.')) {
+        return None;
+    }
+    let (dir, name) = match rel.rsplit_once('\\') {
+        Some((dir, name)) => (root.join(dir.replace('\\', "/")), name),
+        None => (root.to_path_buf(), rel),
+    };
+    benilla_formats::web::loose_file_in(&dir, name)
 }
 
 /// Mutate an asset only when `differs` says it does not already match: `Assets::get_mut` alone
