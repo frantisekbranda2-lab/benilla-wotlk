@@ -7,9 +7,16 @@ Vzor je [wenilla](https://github.com/Arnesen/wenilla): Benilla pro WoW 1.12 pře
 (licence MIT nebo Apache 2.0, stejně jako tento klient). Náš klient pro 3.3.5a je ze stejného
 základu, takže její řešení přebíráme a upravujeme. Co je převzaté, je u souboru uvedeno.
 
-**Data Blizzardu:** prohlížeč si soubory hry stahuje ze serveru po jednom. Kdo takový server
+**Data Blizzardu:** prohlížeč si soubory hry stahuje ze serveru stránky. Kdo takový server
 pustí do sítě, data šíří. Server pro prohlížeč proto smí běžet jen na tomto počítači (zkoušky)
-nebo za přihlášením pro kamarády, nikdy veřejně.
+nebo za přihlášením pro kamarády, nikdy veřejně. Platí to i na hostingu.
+
+**Stav (4. 12. 2026):** v prohlížeči se dá přihlásit, vybrat hrdinu a odehrát hru Hero Defense
+i se zvukem. Server stránky umí běžet pro kamarády v domácí síti, ve VPN i na hostingu:
+přihlášení herním účtem a HTTPS (fáze 3). Soubory hry si prohlížeč stáhne najednou a uloží,
+takže nový hráč je i na pomalejším připojení ve hře asi za minutu a půl a příště už nestahuje
+skoro nic (fáze 4). Vyzkoušené je to jen na počítači, kde server běží; z jiného počítače a na
+hostingu zatím ne.
 
 ## Jak přeložit
 
@@ -28,17 +35,29 @@ jako knihovna `wasm-bindgen` v `Cargo.lock` (0.2.122):
 cargo install wasm-bindgen-cli --version 0.2.122 --root tools/wasm-bindgen-cli
 ```
 
-`tools/` a `web/dist/` jsou v `.gitignore`. Sestavení stránky (z Git Bash):
+`tools/`, `web/dist/` a `web/dist-hraci/` jsou v `.gitignore`. Sestavení stránky (z Git Bash):
 
 ```
-web/build.sh            # vývojové sestavení do web/dist (první desítky minut, další asi 4 minuty)
-web/build.sh release    # hráčské sestavení (profil release)
+web/build.sh                         # vývojové sestavení do web/dist (první desítky minut, další asi 2 minuty)
+web/build.sh play web/dist-hraci     # hráčské sestavení do vlastní složky (celé asi 7 minut)
+web/build.sh release web/dist-hraci  # totéž profilem release (nejdelší překlad, nevyzkoušeno)
 ```
 
-Skript přeloží `benilla-web` pro `wasm32-unknown-unknown` s grafikou přes WebGPU, pustí
-`wasm-bindgen` a do `web/dist` dá `index.html`, `benilla_web.js`, `benilla_web_bg.wasm` a
-`wasi_stubs.js`. Vývojové sestavení má 190 MB (s ladicími údaji), prohlížeč ho z tohoto počítače
-načte do dvou sekund.
+První parametr je profil cargo, druhý cílová složka. Skript přeloží `benilla-web` pro
+`wasm32-unknown-unknown` s grafikou přes WebGPU, pustí `wasm-bindgen` a do cílové složky dá
+`index.html`, `benilla_web.js`, `benilla_web_bg.wasm` a `wasi_stubs.js`.
+
+Vedle klienta a jeho skriptu uloží i zabalené kopie (`.br` a `.gz`; `brotli` a `gzip` jsou
+v Git for Windows). Server stránky je prohlížeči vydá místo původních souborů:
+
+| Sestavení | Klient | Po síti (brotli) | Po síti (gzip) |
+|---|---|---|---|
+| vývojové (`web/dist`), s ladicími kontrolami | 183 MB | 18 MB | 30 MB |
+| hráčské (`web/dist-hraci`, profil `play`) | 221 MB | 19 MB | 34 MB |
+
+Zabalené kopie dělá skript při každém sestavení znovu. Kdo klienta přeloží jinak, musí je smazat
+nebo udělat znovu, jinak server vydává klienta z minula; server na to při startu upozorní
+(„zabalená kopie klienta je starší než klient“).
 
 Jen kontrola překladu, bez sestavení stránky:
 
@@ -48,8 +67,13 @@ WASI_SDK="$(pwd -W)/tools/wasi-sdk" cargo check --target wasm32-unknown-unknown 
 
 ## Jak spustit
 
-Stránku i data vydává `benilla-web-host` (`cargo build -p benilla-web-host`). Poslouchá jen na
-tomto počítači; jinou adresu než `127.0.0.1` odmítne, dokud nemá přihlášení (fáze 3).
+Stránku i data vydává `benilla-web-host` (`cargo build -p benilla-web-host`). Protože vydává data
+hry, běží jen ve dvou podobách: pro zkoušky na tomto počítači, nebo pro kamarády za přihlášením.
+
+### Na tomto počítači (vývoj a zkoušky)
+
+Bez přepínačů poslouchá server jen na tomto počítači a přihlášení k němu nechce. Jinou adresu než
+`127.0.0.1` odmítne a odpovídá jen na dotazy poslané na `127.0.0.1` nebo `localhost`.
 
 ```
 M=E:/Git_projects/HeroDefenseWotlk/azerothcore/modules/mod-hero-defense
@@ -57,10 +81,233 @@ target/debug/benilla-web-host.exe --www web/dist --data "E:/Git_projects/World.o
 ```
 
 Potom v Chromu nebo Edge otevřít `http://127.0.0.1:8090/`. Do deseti sekund je vidět přihlašovací
-obrazovka Hero Defense. Přihlásit se zatím nejde, síť přijde ve fázi 2.
+obrazovka Hero Defense. Přihlašuje se účtem herního serveru jako v `benilla.exe`.
+
+Herní server musí běžet. Prohlížeč neumí TCP, takže se k němu stránka nepřipojuje přímo, ale přes
+server stránky, který spojení přeposílá. Ten vytáčí herní server na tomto počítači; když herní
+server běží jinde, řekne mu to přepínač `--upstream <adresa>`. Z adresy realmu, kterou pošle
+přihlašovací server, se v prohlížeči použije jen port.
 
 V pracovní složce Hero Defense obojí udělá `Spustit web.bat` (zdroj v modulu serveru,
-`tools\prostredi`): pustí server stránky ve vlastním okně a otevře stránku v Chromu.
+`tools\prostredi`): pustí server stránky ve vlastním okně a otevře stránku v Chromu. Adresu
+herního serveru bere z `WOW_HOST` v `nastaveni.bat`, stejně jako klient pro Windows.
+
+Spouštěč dává serveru složku stavu `web_kamaradi` (`--state`). Server si do ní zapisuje soubory,
+na které se klient ptal jednotlivě, protože je neměl v zásobě (viz Zásoba souborů v části Jak to
+funguje).
+
+Zvuk prohlížeč pustí až po prvním kliknutí nebo stisku klávesy na stránce.
+
+### Server pro kamarády
+
+`Spustit web pro kamarady.bat` v pracovní složce Hero Defense (zdroj v modulu serveru,
+`tools\prostredi`) pustí server stránky tak, aby se na něj dostali kamarádi z domácí sítě
+a z Radmin VPN. Nic neinstalují: otevřou adresu v Chromu nebo Edge a přihlásí se herním účtem.
+
+Co spouštěč potřebuje a dělá:
+
+- Přeložený server stránky a sestavenou stránku. Bere `web\dist-hraci`, když je sestavená, jinak
+  `web\dist`.
+- Herní server podle `WOW_HOST` v `nastaveni.bat`, stejně jako klient pro Windows. U něj se
+  ověřují jména a hesla a k němu se hráči připojují. Musí běžet a z tohoto počítače být dostupný.
+  Nejkratší cesta je pouštět server stránky na počítači, kde běží i herní server.
+- Poslouchá na portu 8443 (jiný port: proměnná `HDW_WEB_PORT`), tedy
+  `--bind 0.0.0.0:8443 --auth --tls --state web_kamaradi`.
+- Běží v okně, které se otevře: jsou v něm vidět přihlášení a zavřením okna se server vypne.
+- Volitelně, hlavně pro hosting (řádky `set "…"` v `nastaveni.bat`): `HDW_WEB_CERT`
+  a `HDW_WEB_KEY` pro certifikát, kterému prohlížeče věří, a `HDW_WEB_ALLOW` pro seznam sítí
+  a adres, odkud smí přijít klient. Viz Na hostingu.
+
+Po startu server vypíše, co kamarádům poslat:
+
+```
+benilla-web-host: https://127.0.0.1:8443/
+  stranka: …\web\dist-hraci
+  klient: 221 MB, po siti zabaleny na 19 MB (brotli) nebo 34 MB (gzip)
+  zasoba: 3815 souboru pred startem (265 MB), 1568 na pozadi (96 MB), 59 klient hleda marne
+  herni server: 127.0.0.1
+  prihlaseni: hernim uctem (bez prihlaseni server nevyda nic nez prihlasovaci stranku)
+  povolene site: 127.0.0.0/8, ::1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, …, 26.0.0.0/8, …
+  certifikat: …\web_kamaradi\hd-web.crt
+  otisk SHA-256: 63:E3:C3:…
+  adresy pro kamarady:
+    https://26.1.2.3:8443/ (Radmin VPN)
+    https://192.168.1.20:8443/ (domaci sit)
+```
+
+**Brána firewall.** Port 8443 musí být zvenku dostupný. Při prvním spuštění se Windows zeptá,
+jestli má program pustit do sítě: povolit i pro veřejné sítě, protože Radmin VPN mezi ně Windows
+obvykle řadí. Druhá možnost je přidat pravidlo jen pro tento port a jen pro domácí sítě a Radmin
+VPN, v příkazovém řádku správce a před prvním spuštěním:
+
+```
+netsh advfirewall firewall add rule name="Hero Defense - web (8443)" dir=in action=allow protocol=TCP localport=8443 remoteip=26.0.0.0/8,192.168.0.0/16,10.0.0.0/8,172.16.0.0/12
+```
+
+Vyzkoušené není ani jedno: server zatím jinde než na `127.0.0.1` neposlouchal. Porty herního
+serveru (3724 a 8085) hráči v prohlížeči nepotřebují, mluví jen se serverem stránky.
+
+**Co udělá kamarád:**
+
+1. Připojí se do stejné sítě Radmin VPN (nebo je ve stejné domácí síti).
+2. V Chromu nebo Edge otevře adresu, kterou server vypsal, i s `https://` a portem.
+3. Poprvé prohlížeč ukáže varování „Vaše připojení není soukromé“, protože certifikát si server
+   vystavil sám. V Chromu: **Rozšířená nastavení** a pak **Pokračovat na web … (nespolehlivý)**.
+   Prohlížeč si volbu pamatuje.
+4. Přihlásí se jménem a heslem herního účtu. Do hry už je znovu nepíše, klient se jimi přihlásí
+   sám a pokračuje na výběr hrdiny.
+
+Kdo chce mít jistotu, že mluví se správným serverem, porovná otisk certifikátu v prohlížeči
+(kliknutí na „Nezabezpečeno“ v řádku adresy, podrobnosti certifikátu, otisk SHA-256) s otiskem,
+který server vypsal při startu.
+
+**Certifikát.** Server si ho vystaví při prvním spuštění a uloží do složky stavu `web_kamaradi`:
+
+| Soubor | Co to je |
+|---|---|
+| `hd-web.crt` | certifikát; smí ke kamarádům |
+| `hd-web.key` | soukromý klíč; **nikomu nedávat, nesmí do gitu** |
+| `hd-web.txt` | do kdy certifikát platí a pro která jména a adresy je vystavený |
+| `hd-web-nauceno.txt` | soubory, na které se klienti ptali jednotlivě (Zásoba souborů v části Jak to funguje); nic tajného |
+
+Platí dva roky a 14 dní před koncem si server vystaví nový (kamarádi pak varování potvrdí znovu).
+Je vystavený pro adresy, které počítač měl při prvním spuštění. Když se adresa změní, server na to
+při startu upozorní; varování prohlížeče jde potvrdit i tak a nový certifikát vystaví přepínač
+`--tls-new`. Certifikát není certifikační autorita: ani s uniklým klíčem jím nejde podepsat
+certifikát pro jinou stránku.
+
+**Stahování.** Soubory hry si stránka stáhne najednou, v jednom zabaleném proudu, a uloží je do
+úložiště prohlížeče (zásoba, viz Jak to funguje). Nový hráč stáhne asi 190 MB: 120 MB souborů,
+bez kterých hra nezačne, 19 MB klienta a asi 50 MB na pozadí, když už hraje. Při dalším spuštění
+se stahuje jen to, co se na serveru změnilo, obvykle skoro nic. Funguje to i u kamaráda, který
+jen potvrdil varování prohlížeče; dřív takový hráč stahoval při každém spuštění všechno znovu,
+protože mu Chrome nic neukládal do mezipaměti. Instalovat certifikát kvůli tomu už není potřeba.
+V prohlížeči zásoba zabere asi 600 MB místa na disku.
+
+Změřeno se stahováním omezeným na 20 Mbit/s a 30 ms na každý dotaz (hráčské sestavení, hrdina
+u hradu):
+
+| | Výběr hrdiny | Ve hře (načítací obrazovka pryč) | Staženo |
+|---|---|---|---|
+| nový hráč | 1 min 12 s | 1 min 29 s | 187 MB |
+| další spuštění | 12 s | 28 s | 0,1 MB |
+
+Před zásobou trvala cesta nového hráče do hry 5 min 45 s a kolem 200 MB stahoval pokaždé.
+
+**Pravidla serveru:**
+
+- Bez přihlášení vydá jen přihlašovací stránku. Klient, data hry, soubory Hero Defense i spojení
+  na herní server chtějí platné sezení.
+- Heslo ověřuje u přihlašovacího serveru hry stejným přihlášením jako klient (SRP6). Nikam se
+  neukládá a v logu není.
+- Po pátém špatném pokusu z jedné adresy je adresa na 30 s zamčená a každý další špatný pokus dobu
+  zdvojnásobí, nejvýš na 15 minut. Počítadlo se po půl hodině bez pokusů smaže. Ze všech adres
+  dohromady projde nejvýš 40 špatných pokusů za 5 minut, potom server přihlašování na chvíli
+  odmítá všem.
+- Sezení drží cookie, kterou stránka nevidí. Platí 12 hodin od poslední činnosti a po dobu, kdy
+  běží hra; jedno sezení smí mít nejvýš 6 spojení do hry najednou. Restart serveru stránky
+  všechna sezení zruší, hráči se přihlásí znovu.
+- Spojení přijímá jen z domácích sítí, z VPN (Radmin VPN, Tailscale) a z tohoto počítače, ostatní
+  zavře dřív, než cokoli přečte. Seznam jde nahradit přepínačem `--allow` (lze opakovat): síť
+  uvnitř těchto rozsahů, nebo jednotlivá adresa, i veřejná (adresa kamaráda). Širší veřejný
+  rozsah server odmítne.
+- Mimo tento počítač poslouchá jen s `--auth --tls` zároveň. Dotaz poslaný na port bez HTTPS
+  přesměruje na HTTPS.
+
+Server je určený pro pár kamarádů ve VPN. **Veřejně na internet nepatří:** vydává data hry.
+
+Přepínače `benilla-web-host` navíc k těm z předchozí části:
+
+| Přepínač | Význam |
+|---|---|
+| `--bind <adresa:port>` | kde poslouchat; výchozí `127.0.0.1:8090` |
+| `--auth` | přihlášení herním účtem |
+| `--tls` | HTTPS; bez `--tls-cert` s vlastním certifikátem ve složce `--state` |
+| `--tls-cert <soubor>` | certifikát, kterému prohlížeče věří, i s mezilehlými (PEM, `fullchain.pem`); místo vlastního |
+| `--tls-key <soubor>` | soukromý klíč k `--tls-cert` (PEM, `privkey.pem`) |
+| `--state <složka>` | složka stavu: vlastní certifikát s klíčem a naučený seznam souborů; jde dát i serveru bez přihlášení |
+| `--tls-name <jméno>` | další jméno nebo adresa do certifikátu (lze opakovat) |
+| `--tls-new` | vystaví nový certifikát, i když uložený ještě platí |
+| `--allow <síť nebo adresa>` | odkud smí přijít klient, třeba `26.0.0.0/8` nebo adresa kamaráda (lze opakovat) |
+
+### Na hostingu
+
+Na pronajatém počítači běží totéž co doma: databáze, přihlašovací a herní server a server
+stránky, všechno ze stejné pracovní složky a stejnými spouštěči. Na hostingu to vyzkoušené není;
+tady je, co je připravené a na co si dát pozor.
+
+**Jaký počítač.** Windows (stačí Windows Server): spouštěče, přenosná databáze i přeložený
+server jsou pro Windows. Herní server AzerothCore umí i Linux a server stránky je obyčejný
+program v Rustu, ale na Linuxu není nic z toho přeložené ani vyzkoušené. Na tomto počítači
+zabírá běžící herní server 1,3 GB paměti, databáze 0,2 GB a server stránky 40 MB. Rozumné
+minimum jsou 2 jádra a 4 GB paměti, pohodlné 4 jádra a 8 GB, disk SSD. Grafickou kartu hosting
+nepotřebuje, hra se kreslí u hráče. Záleží na rychlosti odesílání: nový hráč stahuje 190 MB.
+
+**Co tam musí být:**
+
+- Pracovní složka Hero Defense: přeložený herní server, databáze, modul a `benilla-wotlk-web`
+  s `target\debug\benilla-web-host.exe` a se sestavenou stránkou `web\dist-hraci`. Překládat
+  na hostingu není potřeba, stačí zkopírovat přeložené.
+- Složka `Data` z instalace hry 3.3.5a (17 GB) a cesta k instalaci ve `WOW_INSTALL`
+  v `nastaveni.bat`. Zmenšený klient z balíčku (`klient\WoW`, 1,4 GB) dnes nestačí: vznikl před
+  jednotkami přidanými později a ze souborů, které stránka potřebuje, mu jich 321 chybí. Po novém
+  zmenšení (`Zmensit klienta.bat`) by stačit měl, vyzkoušené to není. Server stránky při startu
+  vypíše, kolik souborů ze zásoby v datech našel a kolik ne (`zasoba: …`).
+- V `nastaveni.bat` na hostingu `set "WOW_HOST=localhost:3724"`: server stránky se připojuje
+  k hernímu serveru na témže počítači. S adresou cizího serveru by hráče posílal na něj.
+
+**Síť.** Zvenku má být dostupný jediný port, port stránky (výchozí 8443; `HDW_WEB_PORT=443` dá
+adresu bez čísla portu). Hráči v prohlížeči mluví jen se serverem stránky a ten se k hernímu
+serveru připojuje uvnitř počítače. Porty herního serveru (3724 a 8085) otevřít jen tehdy, když
+mají hrát i hráči s klientem pro Windows; port databáze nikdy. Klient pro Windows potřebuje
+v `acore_auth.realmlist` adresu hostingu (jak, je v `CTI_ME.md`); hráčům v prohlížeči na adrese
+realmu nezáleží, berou z ní jen port.
+
+**Kdo se smí připojit.** Server vydává data hry, takže ani na hostingu nesmí být otevřený všem.
+Dvě cesty:
+
+- **VPN.** Hosting i kamarádi jsou v jedné síti VPN. Adresy Radmin VPN, Tailscale a soukromé
+  rozsahy, které používá WireGuard nebo ZeroTier, server přijímá sám od sebe, a z internetu se
+  na něj nikdo jiný nedostane.
+- **Seznam adres.** Bez VPN: `HDW_WEB_ALLOW` s veřejnými adresami kamarádů oddělenými mezerou,
+  například `set "HDW_WEB_ALLOW=88.1.2.3 90.4.5.6"`. Server pak přijímá spojení jen z nich.
+  Kamarád, kterému se adresa mění (většina domácích připojení), se po změně nepřipojí, dokud se
+  seznam neupraví a server stránky nepustí znovu.
+
+Stejné omezení patří i do brány firewall hostingu a Windows (pravidlo pro port stránky
+s `remoteip=`), aby cizí spojení neodmítal až server stránky.
+
+**Zkušební účet.** Účet `hdtest` má práva GM a heslo stejné jako jméno; používají ho zkoušky
+a je v této dokumentaci. Na hostingu mu před otevřením serveru kamarádům změnit heslo (v okně
+herního serveru `account set password hdtest <nové> <nové>`), nebo ho smazat
+(`account delete hdtest`).
+
+**Certifikát.** Dvě možnosti:
+
+- **Vlastní** (výchozí, nic se nenastavuje). Kamarád poprvé potvrdí varování prohlížeče.
+  Na stahování to vliv nemá, zásoba funguje i tak.
+- **Důvěryhodný**, když má hosting doménu. Vydá ho třeba Let's Encrypt; je k tomu potřeba
+  program, který certifikát uloží jako soubory PEM (na Windows například win-acme). Stránka není
+  otevřená všem, proto se hodí ověření přes DNS, ne přes port 80. Cesty k souborům patří do
+  `nastaveni.bat`:
+
+  ```
+  set "HDW_WEB_CERT=C:\cesta\fullchain.pem"
+  set "HDW_WEB_KEY=C:\cesta\privkey.pem"
+  ```
+
+  Server je čte jen při startu: po obnově certifikátu (u Let's Encrypt jednou za dva až tři
+  měsíce) je potřeba ho pustit znovu. Soukromý klíč nesmí do gitu. Kamarádi pak otevírají
+  `https://<doména>:<port>/` bez varování.
+
+**Spuštění.** `Spustit databazi.bat`, `Spustit realm.bat`, `Spustit server.bat` a nakonec
+`Spustit web pro kamarady.bat`. Ten před startem vypíše, jaký certifikát a jaké povolené adresy
+použije. Servery běží v oknech přihlášeného uživatele: po restartu hostingu je potřeba pustit je
+znovu.
+
+**Co zkontrolovat napoprvé:** z počítače kamaráda otevřít adresu, přihlásit se a dojít do hry;
+v okně serveru stránky má být vidět přihlášení a řádek `zasoba: … souboru, … MB`. Z adresy,
+která povolená není, se stránka nesmí načíst vůbec.
 
 ## Jak zkoušet bez okna
 
@@ -71,8 +318,107 @@ logu a uloží snímek. Potřebuje jen Node 24 a nainstalovaný Chrome.
 node web/zkouska.mjs --url http://127.0.0.1:8090/ --sekund 30 --snimek ../snimky/web_login.png --log ../web_run.log
 ```
 
-Další přepínače: `--snimky 10,20` (snímky i v průběhu), `--klik 640,381@10` (kliknutí v 10. sekundě),
-`--text "hdtest@12"` (napsání textu), `--klavesa Enter@14`, `--sirka` a `--vyska` okna.
+Další přepínače (čas za zavináčem je sekunda od otevření stránky, přepínače jdou opakovat):
+
+| Přepínač | Co udělá |
+|---|---|
+| `--snimky 10,20` | snímky i v průběhu (`web_login-10.png`, `web_login-20.png`) |
+| `--klik 640,381@10` | kliknutí myší na souřadnice |
+| `--text "hdtest@12"` | napsání textu |
+| `--klavesa Enter@14` | stisk klávesy |
+| `--drz KeyW,2@40` | podržení klávesy na 2 sekundy (chůze dopředu) |
+| `--js "výraz@20"` | vyhodnotí výraz JavaScriptu na stránce a výsledek zapíše do logu |
+| `--skryj 40,115` | od 40. do 115. sekundy je v popředí jiná záložka, stránka je skrytá |
+| `--sirka`, `--vyska` | velikost okna |
+| `--profil <složka>` | profil prohlížeče; výchozí je `%TEMP%\hd-web-zkouska-profil` |
+| `--rychlost 20` | zpomalí stahování na 20 Mbit/s (odesílání na čtvrtinu), jako přes internet |
+| `--odezva 30` | přidá ke každému dotazu HTTP 30 ms |
+| `--cpu 60,80` | od 60. do 80. sekundy zaznamená profil procesoru stránky: soubor `.cpuprofile` vedle logu (otevře ho záložka Performance v nástrojích Chrome) a do logu přehled funkcí, ve kterých mizí čas |
+| `--fps 60,80` | od 60. do 80. sekundy měří časy mezi snímky stránky a do logu zapíše počet snímků za sekundu, medián a nejdelší snímek (lze opakovat, úseky se nesmí překrývat) |
+| `--prepinac "<přepínač>"` | další přepínač pro Chrome (lze opakovat) |
+
+Přihlášení bez psaní: adresa `http://127.0.0.1:8090/?user=hdtest&pass=hdtest&char=Hdvalecnik`
+přihlásí účet a vejde s postavou do světa. Je to jen pro zkoušky: jméno a heslo jsou v adrese
+vidět a zůstanou v historii prohlížeče. Stránka to povolí (`dev_query_creds`) jen u serveru bez
+přihlášení, tedy na tomto počítači; u serveru pro kamarády se jméno a heslo z adresy nepoužijí.
+
+Na konci log řekne, kolik se stáhlo, pět největších odpovědí a kolik odpovědí vzal prohlížeč
+z mezipaměti (`sit: …`, `sit nejvic: …`).
+
+Příkazy ve hře jdou psát do chatu, třeba kliknutí na tlačítko lobby:
+
+```
+--klavesa Enter@50 --text '/run HeroDefenseLobbyMain:Click()@51' --klavesa Enter@53
+```
+
+Výkon při zátěži se měří zátěžovou zkouškou serveru: `DEV;stress` v lobby postaví 896 věží
+a pustí 280 nepřátel, `DEV;reset` a `DEV;demolish` po ní uklidí. Účet musí mít práva GM.
+
+```
+node web/zkouska.mjs --url "http://127.0.0.1:8090/?user=hdtest&pass=hdtest&char=Hdvalecnik" --sekund 130 \
+  --klavesa Enter@50 --text '/run SendAddonMessage("HD","DEV;stress","PARTY")@50.5' --klavesa Enter@54 \
+  --fps 80,100 --cpu 84,99 \
+  --klavesa Enter@102 --text '/run SendAddonMessage("HD","DEV;reset","PARTY")@102.5' --klavesa Enter@113 \
+  --klavesa Enter@114 --text '/run SendAddonMessage("HD","DEV;demolish","PARTY")@114.5' --klavesa Enter@125 \
+  --log ../web_vykon.log --snimek ../snimky/web_vykon.png
+```
+
+Při nízkém počtu snímků se do chatu píše pomalu, proto mají příkazy na úklid tolik času.
+
+Na co si dát pozor:
+
+- Skrytý Chrome si mezi běhy pamatuje úložiště i mezipaměť. Zkouška nového hráče chce prázdný
+  profil (`--profil` s novou složkou).
+- Zásoba souborů zůstává v profilu taky. `?zasoba=smaz` v adrese ji před startem smaže a stáhne
+  znovu, `?zasoba=0` ji vypne a klient čte každý soubor zvlášť jako před fází 4 (tak se sbírá
+  seznam souborů pro zásobu). Stav zásoby vypíše
+  `--js "JSON.stringify(window.__benilla_zasoba_stav)@60"`: `zasahu` je počet souborů přečtených
+  ze zásoby, `mimo` počet těch, pro které musel klient na server.
+- Měření snímků (`--fps`) ruší všechno, co na počítači zatěžuje grafickou kartu. Spolehlivější
+  než počet snímků je čas procesoru na snímek z `--cpu`.
+- Stav zvuku vypíše `--js "JSON.stringify(window.__benilla_audio)@60"`: `state` má být `running`
+  a `peak` nad nulou znamená, že do výstupu jde zvuk.
+- Zkušební účet `hdtest` má práva GM a takový účet herní server za nečinnost neodpojuje. Zkoušku
+  skryté záložky dělat s účtem bez práv.
+- Souřadnice kliknutí jsou v bodech stránky, levý horní roh je 0,0 (jako na snímku).
+
+### Zkouška serveru pro kamarády
+
+Server pro kamarády jde zkoušet i na tomto počítači, když poslouchá na `127.0.0.1` (pak se na něj
+nikdo jiný nedostane a firewall se neptá). Certifikát si uloží do složky mimo repozitář:
+
+```
+target/debug/benilla-web-host.exe --bind 127.0.0.1:8443 --auth --tls --state <složka> --tls-name hd.test --www web/dist-hraci --data … --hd-assets … --hd-glue … --addons …
+```
+
+Zkouška jako nový kamarád (prázdný profil, jméno `hd.test` vede na tento počítač):
+
+```
+node web/zkouska.mjs --url https://hd.test:8443/ --profil <nová složka> --sekund 80 \
+  --prepinac "--host-resolver-rules=MAP hd.test 127.0.0.1" \
+  --text "thisisunsafe@2.6" \
+  --js "(() => { document.getElementById('ucet').focus(); return 'pole'; })()@6" \
+  --text "hdtest@6.8" --klavesa Tab@7.5 --text "hdtest@8.3" --klavesa Enter@9.5 \
+  --klavesa Enter@40 --snimek ../snimky/web_kamarad.png --log ../web_kamarad.log
+```
+
+- `thisisunsafe` napsané na stránce s varováním je totéž jako Rozšířená nastavení a Pokračovat
+  na web. Druhý běh se stejným profilem už varování neukáže.
+- Formulář jde vyplnit i najednou a rovnou vybrat postavu:
+  `--js "(() => { window.__benilla_env.char = 'Hdvalecnik'; const f = document.querySelector('#prihlaseni form'); f.username.value = 'hdtest'; f.password.value = 'hdtest'; f.requestSubmit(); return 'odeslano'; })()@3"`.
+- Výrazy pro `--js` balit do `(() => { … })()`: `const` na nejvyšší úrovni zůstává mezi
+  vyhodnoceními a druhý výraz se stejným jménem skončí chybou.
+- Prohlížeč, který certifikátu věří (a proto ukládá do mezipaměti), nahradí přepínač
+  `--prepinac "--ignore-certificate-errors-spki-list=<otisk klíče>"`. Otisk klíče:
+  `openssl x509 -inform der -in hd-web.crt -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64`.
+  S tímto přepínačem Chrome nepředává stránce klávesy a kliknutí ze zkoušky (`--text`,
+  `--klavesa`, `--klik`); formulář vyplnit přes `--js` a klávesu poslat jako událost z `--js`.
+- Bez prohlížeče: `curl -k --resolve hd.test:8443:127.0.0.1 https://hd.test:8443/…`. Přihlášení je
+  `POST /api/login` s tělem `{"user":"…","pass":"…"}` a hlavičkou
+  `Content-Type: application/json`; odpověď nastaví cookie sezení. Hlavička `Origin`, pokud ji
+  dotaz má, musí být adresa serveru (`https://hd.test:8443`), u `/ws` je povinná.
+- Zkoušky serveru samotného (přihlášení, zamykání, sezení, certifikát, povolené sítě,
+  přesměrování): `cargo test -p benilla-web-host`.
 
 ## Jak to funguje
 
@@ -81,18 +427,92 @@ Další přepínače: `--snimky 10,20` (snímky i v průběhu), `--klik 640,381@
 - **Data hry.** V prohlížeči není disk. `Chain` (`benilla-formats/src/chain_web.rs`) proto místo
   archivů MPQ čte ze serveru stránky: `GET /data/<jméno souboru>`, `HEAD` pro dotaz na existenci,
   `/data/__index` pro seznam jmen a `/data/__locale` pro jazyk instalace. Čte se synchronně
-  (`XMLHttpRequest`), protože klient čte data uprostřed snímku na desítkách míst.
+  (`XMLHttpRequest`), protože klient čte data uprostřed snímku na desítkách míst. Většinu souborů
+  ale klient ze serveru jednotlivě nečte, má je v zásobě (níže).
 - **Soubory Hero Defense** mimo archivy (modely, menu, addon) vydává server pod `/hd/assets`,
   `/hd/glue` a `/hd/Interface/AddOns`. Klient je čte přes `benilla_formats::web::read_loose`;
-  jména porovnává server bez ohledu na velikost písmen.
+  jména porovnává server bez ohledu na velikost písmen. Seznam addonů a jejich souborů bere klient
+  z výpisu složky `/hd/__list/…`, na Windows prochází složku na disku.
+- **Síť.** `benilla-protocol::transport` schovává spojení za typ `Conn` se dvěma těly: na Windows
+  `TcpStream`, na stránce WebSocket na `/ws/<port>` serveru stránky (převzato z wenilly). Server
+  stránky (`benilla-web-host`, `ws.rs`) na druhém konci otevře TCP na přihlašovací (3724) nebo
+  herní (8085) server a bajty přeposílá oběma směry; jiný port odmítne. Protokol hry (SRP6,
+  šifrování hlaviček) se nemění a herní server o prohlížeči neví. Čtení ze spojení je `async`: na
+  Windows ho dál dělá vlákno sítě, na stránce úloha (`spawn_local`), protože stránka vlákna nemá.
+  Odesílání na stránce odbavuje jednou za snímek systém `web_writer_pump` (`net.rs`).
+- **Přihlášení k serveru stránky** (`benilla-web-host`, `auth.rs`; jen s `--auth`). Stránka se
+  nejdřív zeptá na `/api/session`. U serveru s přihlášením ukáže formulář a jméno s heslem pošle
+  na `POST /api/login`. Server je ověří tak, že se jimi sám přihlásí k přihlašovacímu serveru hry
+  (SRP6, `benilla_protocol::logon`), a při úspěchu založí sezení: náhodný klíč v cookie
+  `__Host-hd_sezeni` (`HttpOnly`, `Secure`, `SameSite=Strict`), sezení samotná drží jen v paměti.
+  Všechny ostatní cesty včetně stránky s klientem prochází vrstvou `auth::gate`, která bez sezení
+  odpoví 401. Ta také hlídá hlavičku `Origin` (dotaz z cizí stránky odmítne, u `/ws` ji vyžaduje)
+  a v režimu bez přihlášení hlavičku `Host`. Stránka po přihlášení předá jméno a heslo klientovi
+  v `window.__benilla_env`, ten se jimi přihlásí do hry a stránka je pak z paměti smaže.
+- **HTTPS** (`tls.rs`, `listen.rs`; jen s `--tls`). WebGPU běží mimo `localhost` jen na stránce
+  načtené přes HTTPS. Server si proto vystaví vlastní certifikát (ECDSA P-256, jen ověření
+  serveru, žádná autorita) pro adresy tohoto počítače. Spojení přijímá vlastní posluchač: nejdřív
+  zkontroluje adresu klienta proti povoleným sítím (`allow.rs`), potom udělá TLS a teprve pak
+  spojení předá HTTP. Výchozí povolené sítě jsou soukromé rozsahy, rozsah Radmin VPN
+  (`26.0.0.0/8`) a tento počítač. S `--tls-cert` a `--tls-key` použije server místo vlastního
+  certifikát dodaný zvenku (`tls::provided`); čte ho jen při startu.
+- **Zabalený klient** (`static_site.rs`). Když vedle souboru leží kopie `.br` nebo `.gz`
+  a prohlížeč ji umí, server pošle ji. U klienta (`.wasm`) přidá hlavičku `X-Hd-Velikost`
+  s velikostí před zabalením, ze které stránka počítá procenta stahování.
+- **Zásoba souborů** (`benilla-web-host`, `zasoba.rs`; stránka `web/zasoba.js`). Tisíce dotazů
+  na jednotlivé soubory jsou přes internet pomalé a prohlížeč je stránce s vlastním certifikátem
+  neuloží do mezipaměti. Stránka si proto před startem klienta řekne o seznam
+  (`GET /data/__zasoba`: jméno, velikost a značka každého souboru; které chce klient před startem
+  a které stačí později; které na serveru nejsou) a všechno, co ještě nemá, si nechá poslat
+  jedním proudem (`POST /data/__zasoba`), který server cestou zabalí. Soubory ukládá do úložiště
+  prohlížeče (IndexedDB `hd-zasoba`, po kusech asi 8 MB). Klient se pak při každém čtení nejdřív
+  zeptá stránky (`window.__benilla_zasoba`, voláno z `benilla_formats::web`): soubor ze zásoby
+  dostane hned, u souboru, o kterém se ví, že na serveru není, se na server neptá vůbec, a jen
+  pro neznámý soubor jde na server po staru. Soubory, které nejsou potřeba hned (modely a zvuky
+  jednotek a vln), se stahují na pozadí, když už hra běží.
+  - **Co se změnilo, pozná se podle značky:** u souboru z archivu je to otisk archivu, ze kterého
+    je, u souboru Hero Defense z disku čas změny a velikost. Při dalším spuštění se stáhne jen to,
+    čemu se značka změnila, a staré kusy se smažou.
+  - **Seznam** je `web/zasoba.txt` (jména souborů, nad čarou `---` ty před startem, pod ní ty na
+    pozadí); `web/build.sh` ho kopíruje ke stránce a server ho čte při startu. Jsou v něm jen
+    jména, žádná data.
+  - **Učení:** na co se klient zeptá jednotlivě, to si server zapíše do `hd-web-nauceno.txt` ve
+    složce stavu a dalším hráčům to posílá na pozadí. Do seznamu stránky to přenese
+    `web/zasoba_pridej.sh <složka stavu> [pred|pozadi]`; pak stránku sestavit nebo seznam
+    zkopírovat k ní a server pustit znovu.
+  - Když úložiště prohlížeče nejde použít, drží stránka zásobu jen v paměti a příště stahuje
+    znovu. `?zasoba=0` zásobu vypne, `?zasoba=smaz` ji smaže a stáhne znovu.
+- **Uložený klient.** Stejně se ukládá i klient sám (`benilla_web_bg.wasm`, úložiště Cache
+  `hd-klient`): stránka se serveru jen zeptá, jestli se změnil (`HEAD`), a nezměněného vezme
+  z úložiště. Uloženého klienta, který nejde přeložit, zahodí a stáhne znovu.
+- **Skrytá záložka.** Záložce, která není vidět (jiná záložka v popředí, minimalizované nebo
+  zakryté okno), prohlížeč nedává snímky a klient stojí. Herní server hráče po minutě bez paketů
+  odpojí a ping se mu do toho nepočítá. Klient proto po dobu bez snímků posílá každých 20 s
+  `CMSG_KEEP_ALIVE` z hodin, které jdou i na pozadí (`web_keepalive`, vlákno Worker). Po návratu
+  na záložku klient zpracuje, co mezitím ze serveru přišlo.
+- **Zvuk.** `sound/output/web.rs` (převzato z wenilly) je výstup přes Web Audio: mix se počítá na
+  hlavním vlákně po kouscích 1024 vzorků a řadí se do přehrávání s předstihem 80 až 350 ms.
+  Prohlížeč zvuk pustí až po prvním kliknutí nebo klávese. `window.__benilla_audio` ukazuje stav
+  (`underruns`, `lead_ms`, `state`, `peak`).
 - **Nastavení spuštění.** Místo proměnných prostředí čte klient `window.__benilla_env` ze stránky
   a parametry adresy (`crate::webenv`): `WOW_HOST` je klíč `host`, `HD_ASSETS` je `hd_assets`.
-- **Uložený stav** (`Config.wtf` a další malé soubory) je v `localStorage` prohlížeče pod klíči
-  `benilla:<cesta>` (`local_state::web_store`). Záznamy do `Logs\` v prohlížeči nevznikají.
+- **Uložený stav.** `Config.wtf`, uložené proměnné rozhraní a addonů (i `HeroDefense.lua`) a malé
+  mezipaměti klienta jsou v `localStorage` prohlížeče pod klíči `benilla:<cesta>`
+  (`local_state::web_store`). Stránka se neukončuje, jen zavře, proto se na ní ukládá průběžně:
+  `Config.wtf` 2 s po změně nastavení, proměnné addonů ve světě každých 30 s. Záznamy do `Logs\`
+  v prohlížeči nevznikají.
+- **Výchozí nastavení.** Nový hráč dostane `Config.wtf` ze stránky (`hd_config` ve
+  `web/index.html`, stejný obsah jako `tools/balicek/vychozi_Config.wtf` v modulu serveru). Bez
+  jména realmu by klient po prvním přihlášení ukázal výběr realmu WoW místo výběru hrdiny.
+- **Shadery.** Chrome kontroluje WGSL přísněji než překladač, který klient používá na Windows:
+  vzorkování textury nesmí být uvnitř podmínky závislé na datech. Jediný neplatný shader přitom
+  zahodí celý snímek a obrazovka zůstane černá. `static_gx.wgsl` proto vzorkuje vždy a vybírá až
+  potom (stejně jako wenilla); soubor je společný i pro Windows.
 - **Čas.** `std::time::Instant` v prohlížeči spadne, všude je `web_time::Instant` (na Windows je
   to tentýž typ).
-- **Co v prohlížeči zatím neběží:** síť (klient běží bez spojení), zvuk (běží potichu), schránka,
-  zápis souborů na disk. Okno je vždy v režimu okna, velikost určuje stránka.
+- **Co v prohlížeči neběží:** schránka a zápis souborů na disk (`FrameXML.log`, snímky obrazovky).
+  Okno je vždy v režimu okna, velikost určuje stránka. Tlačítko „LAN hra“ v menu na stránce nic
+  nezmění: adresu herního serveru určuje server stránky.
 
 ## Průzkum (4. 12. 2026)
 
@@ -115,9 +535,9 @@ Další přepínače: `--snimky 10,20` (snímky i v průběhu), `--klik 640,381@
 | Fáze | Co | Stav |
 |---|---|---|
 | 1 | Přihlašovací obrazovka v prohlížeči: překlad do wasm, data přes HTTP, hodiny, plátno, server pro zkoušky | hotovo 4. 12. 2026 |
-| 2 | Hra ve světě: síť přes WebSocket, modely, addon Hero Defense, zvuk, ukládání nastavení | |
-| 3 | Server pro kamarády s přihlášením | |
-| 4 | Výkon při vlnách a načítání přes internet | |
+| 2 | Hra ve světě: síť přes WebSocket, modely, addon Hero Defense, zvuk, ukládání nastavení | hotovo 4. 12. 2026 |
+| 3 | Server pro kamarády s přihlášením | hotovo 4. 12. 2026, z jiného počítače nevyzkoušeno |
+| 4 | Načítání přes internet, opakovaná spuštění, výkon při vlnách, příprava na hosting | hotovo 4. 12. 2026, z jiného počítače a na hostingu nevyzkoušeno |
 
 ### Fáze 1 (4. 12. 2026)
 
@@ -126,21 +546,200 @@ počítači: přihlašovací obrazovka Hero Defense se vykreslí stejně jako v 
 logo, pole, menu vpravo dole), jde do ní psát a klikat (Nastavení otevře okno voleb). Od otevření
 stránky to trvá asi 6 sekund, z toho katalogy DBC 3 sekundy. Kromě samotného klienta se stáhne
 asi 38 MB dat; server je označuje jako neměnná, takže je prohlížeč příště vezme ze své mezipaměti.
-Běžný klient pro Windows s úpravami dál prochází kontrolou překladu (`cargo check -p benilla`);
-sestavený a spuštěný z této větve zatím nebyl.
 
-Co zůstalo na další fáze:
+Síť, zvuk, addon ve hře a ukládání nastavení zůstaly na fázi 2. Volné soubory instalace
+(`eula.html`, `tos.html` a další v `Data\enUS`) server nevydává; menu Hero Defense je nepotřebuje.
 
-- Síť: `net/io.rs` v prohlížeči nespouští vlákna a klient běží bez spojení. `benilla-web-host` už
-  má most WebSocket na TCP (`/ws/3724`, `/ws/8085`), klient ho zatím nepoužívá.
-- Zvuk: `Mixer::new` v prohlížeči hned skončí chybou a klient běží potichu.
-- Addon ve hře: seznam addonů (`ui_script/addons.rs`, `manifest_in`) prochází složku přes
-  `std::fs`, v prohlížeči proto žádný addon nenajde. Obrázky a písma z addonu už přes HTTP jdou.
-- Ukládání nastavení: zápis do `localStorage` je hotový, ale `Config.wtf` klient ukládá při vstupu
-  do světa a při ukončení, a stránka se neukončuje, jen zavře. Chybí uložení při skrytí stránky.
-- Volné soubory instalace (`eula.html`, `tos.html` a další v `Data\enUS`) server nevydává; menu
-  Hero Defense je nepotřebuje.
-- Načítání přes internet: každý soubor je jeden dotaz a klient při něm stojí. Na tomto počítači
-  to nevadí, pro kamarády bude potřeba dotazy slučovat nebo předem stáhnout to, co menu potřebuje.
-  Server také u seznamu jmen hlásí `complete: false`, takže se klient na každý chybějící soubor
-  ptá zvlášť.
+### Fáze 2 (4. 12. 2026)
+
+Ověřeno skrytým Chromem (WebGPU, NVIDIA) proti `benilla-web-host` a hernímu serveru na tomto
+počítači, účet `hdtest`:
+
+- **Přihlášení a vstup do světa.** Přihlášení přes WebSocket, seznam realmů, výběr hrdiny s menu
+  Hero Defense, vstup do světa. Načítací obrazovka trvá 15 až 22 s (vývojové sestavení).
+- **Ovládání.** Chůze klávesou, psaní do chatu a příkazy `/run`, klikání myší na rozhraní i do
+  světa.
+- **Hra.** Lobby, Připojit se a Start hry, karty výběru rasy, stavba jednotek kliknutím na
+  tlačítko a do arény (goldy ubyly, jednotky stojí), vlna nepřátel s ukazateli životů a čísly
+  poškození, konec hry s tabulkou výsledků.
+- **Zvuk.** Hudba zóny, zvuky prostředí a zvuk addonu při startu hry (`state: running`, `peak`
+  nad nulou). Poslechem ověřeno není, zkouška běží bez reproduktorů.
+- **Uložení.** `Config.wtf` a uložené proměnné (i `HeroDefense.lua`) se zapisují do
+  `localStorage`. Při dalším otevření stránky klient nastavení i proměnné rozhraní načetl; zpětné
+  načtení `HeroDefense.lua` jde stejnou cestou, zvlášť ověřené není.
+- **Skrytá záložka.** Účet bez práv GM, záložka 75 s skrytá. Bez udržování spojení server hráče
+  po 52 s odpojil a klient se vrátil na přihlašovací obrazovku; s ním spojení vydrželo a hra po
+  návratu pokračovala.
+- **Nový hráč.** S prázdným profilem prohlížeče klient po přihlášení neukáže výběr realmu WoW
+  (výchozí nastavení ze stránky) a vejde do světa. Do vstupu do světa u hradu se stáhne celkem 333 MB, z toho
+  190 MB je klient ve vývojovém sestavení; načítací obrazovka 18 s. Při dalším otevření stránky
+  už jsou data hry v mezipaměti prohlížeče a stahuje se hlavně klient (206 MB).
+
+Klient pro Windows z této větve (společné jsou změny sítě, shaderu a čekání na data účtu):
+`cargo check --workspace --tests` prochází, testy protokolu a sítě procházejí a skrytý běh
+`benilla.exe` prošel přihlášením, vstupem do světa, startem hry a první vlnou bez chyb v logu.
+Z 529 spuštěných testů `benilla-app` (síť, nastavení, uložený stav) selhávají 4 v `cvars`
+a `camera_zoom`: hlídají výchozí hodnoty původní hry, které Hero Defense změnilo už dřív (uložené
+heslo, dosah kamery), ne kvůli této fázi.
+
+Co zůstává:
+
+- **Načítání.** Každý soubor je jeden dotaz a stránka při něm stojí. První vstup do světa u hradu
+  stáhne asi 4 500 souborů; z tohoto počítače to nevadí, přes internet by to trvalo mnohonásobně
+  déle. Wenilla to řeší seznamem souborů, které stránka stáhne předem na pozadí
+  (`web/boot.js`, `boot-manifest.json`), a dekódováním hudby mimo hlavní vlákno
+  (`sound/web_load.rs`); obojí je práce fáze 4. Server také u seznamu jmen hlásí
+  `complete: false`, takže se klient na každý chybějící soubor ptá zvlášť (404 v logu).
+- **Zvuk při načítání** vypadává, protože hlavní vlákno čte soubory. Ve skryté záložce hudba po
+  chvíli ztichne.
+- **Dlouho skrytá záložka.** Po návratu klient zpracuje vše, co mezitím ze serveru přišlo;
+  po minutách v běžící hře to může chvíli trvat. Delší skrytí než 75 s vyzkoušené není.
+- **Nevyzkoušeno:** víc hráčů najednou, delší hra než první vlna, obchod, kořist a talenty
+  v prohlížeči, jiný prohlížeč než Chrome, běžné viditelné okno, jiný počítač.
+- **Varování v logu, která hře nevadí:** `pipeline warm: TIMED OUT`, `FrameXML.log` nejde zapsat,
+  `browser collider build exceeded 8 ms` při načítání.
+
+### Fáze 3 (4. 12. 2026)
+
+Server stránky má režim pro kamarády: přihlášení herním účtem, HTTPS s vlastním certifikátem
+a přístup jen z domácích sítí a z Radmin VPN. Návod je v části Server pro kamarády. Přihlášení
+z adresy (`dev_query_creds`) funguje už jen u serveru bez přihlášení.
+
+Všechno je ověřené jen na počítači, kde server běží (adresa `127.0.0.1` a jméno `hd.test`, které
+na ni vede), proti skutečnému přihlašovacímu a hernímu serveru:
+
+- **Bez přihlášení** server vydá jen přihlašovací stránku a `/api/session`; klient, skript, data
+  hry, soubory Hero Defense i `/ws` odpoví 401. Špatné heslo a neznámý účet dostanou stejnou
+  odpověď. Po přihlášení vše odpovídá, po odhlášení zase ne.
+- **Jako nový kamarád** (skrytý Chrome, prázdný profil): varování o certifikátu, po jeho
+  potvrzení je stránka zabezpečený kontext s WebGPU. Přihlášení formulářem, klient se do hry
+  přihlásí sám, výběr hrdiny, vstup do světa. Cookie sezení stránka nevidí a jméno s heslem po
+  startu klienta ze stránky zmizí.
+- **Celá hra přes server pro kamarády:** lobby, Start hry, karty rasy, stavba jednotky kliknutím
+  a první vlna.
+- **Zamykání:** po pátém špatném hesle formulář hlásí čekání 30 s a správné heslo během něj
+  neprojde.
+- **Kolik se stahuje** (hráčské sestavení, klient po síti 19 MB):
+
+  | Kdo | Do vstupu do světa | Další spuštění |
+  |---|---|---|
+  | kamarád, který jen potvrdil varování (hrdina v zóně Areny) | 229 MB | 229 MB |
+  | prohlížeč, který certifikátu věří (hrdina u hradu) | 169 MB | 24 až 26 MB |
+
+  Před zabalením klienta stahoval kamarád z prvního řádku 392 MB při každém spuštění.
+- **Pomalejší síť** (stahování omezené na 20 Mbit/s a 30 ms na každý dotaz, nový kamarád, hrdina
+  u hradu): klient se stáhl za 10 s a stránka přitom ukazovala procenta, výběr hrdiny byl vidět
+  po minutě a půl, vstup do světa po dvou minutách a načítací obrazovka zmizela 5 minut 45 sekund
+  od otevření stránky. Stáhlo se 197 MB.
+- **Na tomto počítači** (vývojové sestavení, `http://127.0.0.1:8090/`): nový profil stáhne do
+  světa 166 MB a další spuštění 23 MB; před zabalením klienta to bylo 333 a 206 MB.
+- **Zkoušky serveru:** `cargo test -p benilla-web-host`, 44 zkoušek (přihlášení, zamykání,
+  sezení, kontrola původu, certifikát, povolené sítě, přesměrování z HTTP, zabalené soubory).
+
+Co zůstává:
+
+- **Z jiného počítače to vyzkoušené není.** Server zatím neposlouchal jinde než na `127.0.0.1`,
+  takže chybí zkouška přes domácí síť a Radmin VPN, pravidlo brány firewall a Edge. Instalace
+  certifikátu do úložiště Windows vyzkoušená také není, jen její účinek.
+- **Bez důvěryhodného certifikátu se stahuje pokaždé všechno** (viz tabulka). Nabízí se držet
+  data v úložišti stránky místo v mezipaměti prohlížeče; vyzkoušené to není a patří to k načítání
+  ve fázi 4. *Vyřešeno ve fázi 4 (zásoba souborů).*
+- **Vlastní soubory Hero Defense** (`/hd`: model hradu 7 MB, obrázky menu a addonu) se stahují
+  při každém spuštění i s mezipamětí. Server u nich chce pokaždé ověření a neposílá údaj, podle
+  kterého by prohlížeč poznal, že se soubor nezměnil. Tvoří skoro celých 24 MB z dalšího spuštění.
+  *Vyřešeno ve fázi 4: jsou v zásobě a stahují se jen po změně.*
+- **Herní server vidí všechny hráče z prohlížeče pod adresou serveru stránky**, ne pod jejich
+  vlastní. Týká se to záznamu adres u účtů a zákazů podle adresy.
+- **Sezení jsou jen v paměti:** restart serveru stránky hráče odhlásí a rozehranou hru přeruší.
+
+### Fáze 4 (4. 12. 2026)
+
+Tři věci: načítání přes internet, opakovaná spuštění a výkon při vlnách. K tomu příprava na
+hosting (část Na hostingu).
+
+**Načítání.** Klient dřív četl každý soubor hry zvlášť: do vstupu do světa asi 4 600 dotazů, na
+pomalejší síti skoro šest minut. Teď stránka před startem klienta stáhne všechny potřebné soubory
+jedním zabaleným proudem do zásoby v prohlížeči a klient čte z ní (jak, je v části Jak to
+funguje). Do úložiště jde i klient sám. Změřeno skrytým Chromem proti serveru pro kamarády na
+tomto počítači, hráčské sestavení, hrdina u hradu:
+
+| | Dřív | Teď |
+|---|---|---|
+| nový hráč, 20 Mbit/s a 30 ms na dotaz: do hry | 5 min 45 s | 1 min 29 s |
+| totéž, staženo | 197 MB | 187 MB, z toho 48 MB až za hry |
+| další spuštění, kamarád s potvrzeným varováním: staženo | 229 MB | 0,1 MB |
+| další spuštění, 20 Mbit/s: do hry | jako poprvé | 28 s |
+| dotazů na jednotlivé soubory do vstupu do světa | asi 4 600 | 0 |
+
+Na tomto počítači bez omezení sítě je nový profil ve světě za 10 s a načítací obrazovka zmizí
+za 24 s.
+
+- V zásobě je 3 815 souborů před startem (265 MB, po síti 120 MB) a 1 568 na pozadí (96 MB).
+  Seznam vznikl z výběru hrdiny, vstupu do světa, dvou her přes všech 30 vln a ze zátěžové
+  zkoušky se všemi 36 řadami jednotek.
+- Co v seznamu chybí, přečte klient po staru, jeden soubor na dotaz, a server si to zapíše.
+  Dalším hráčům to pošle na pozadí.
+- Po změně na serveru (nová verze addonu, nový model) stáhne prohlížeč jen změněné soubory.
+
+**Výkon při vlnách.** Měřeno zátěžovou zkouškou serveru (`DEV;stress`: 8 arén, 896 věží,
+280 nepřátel, asi čtyřikrát víc než nejtěžší skutečná hra) a profilem procesoru z Chromu
+(`--cpu`). Klient má v prohlížeči jedno vlákno a to bylo při zátěži plně vytížené. Čtvrtinu jeho
+času brala příprava materiálů: efekty kouzel s animovaným odstínem přepisovaly svůj materiál
+každý snímek (asi 300 materiálů na snímek), vykreslování je pokaždé připravilo znovu a při každé
+přípravě se prohlížeče ptalo jménem na každou funkci grafické karty. Tři úpravy:
+
+- Odstín efektu jde přes sdílenou tabulku animací materiálů, stejně jako animovaná barva modelů,
+  a materiál se nepřepisuje (`tick_fx_tint` v `entities/spell_fx/mod.rs`). Efekt, jehož materiál
+  tabulku nemá, se zapíše jen tehdy, když se barva opravdu změnila.
+- Odstín modelů, které vypouštějí částice, se zapisuje jen při změně (`particles/model.rs`).
+- `RenderDevice` si funkce a limity grafické karty pamatuje, místo aby se na ně pokaždé ptal
+  prohlížeče (čtvrtá úprava ve `third_party/bevy_render`, popis v `BENILLA.md`).
+
+Zátěžová zkouška na hráčském sestavení, staré a nové hned po sobě:
+
+| | Dřív | Teď |
+|---|---|---|
+| příprava materiálů, podíl času hlavního vlákna | 25 % | 2,6 % |
+| z toho dotazy na funkce grafické karty | 13 % | 0 % |
+| jeden snímek (medián) | 111 ms | 83 ms |
+| snímků za sekundu | 8,7 | 12,1 |
+
+Počítač: Ryzen 7 9800X3D a GeForce RTX 4060 Ti. Při tomto měření na něm běžela jiná hra, která
+brala většinu grafické karty a pět jader, takže snímků je méně, než by bylo na volném počítači,
+a čísla kolísají: první běh starého sestavení, rušený ještě překladem, dal 6,4 snímku. Na
+volném počítači dělalo staré sestavení 12,8 snímku (medián 78 ms); nové na volném změřené není.
+Spolehlivé jsou podíly z profilu, v obou bězích starého sestavení stejné.
+
+Běžná hra jednoho hráče (vlny 15 a 25 se dvěma jednotkami) procesor nevytíží: hlavní vlákno je
+z poloviny nečinné ve starém i v novém sestavení. Snímků bylo v obou 27 až 30 za sekundu, a to
+kvůli grafické kartě sdílené s druhou hrou; na volném počítači dělá hrdina u hradu 170 snímků
+za sekundu. Barvy efektů jsou po úpravě stejné: srovnávací snímky čtyř aur na hrdinovi ze
+starého a z nového sestavení se neliší.
+
+**Hosting.** Server stránky umí certifikát dodaný zvenku (`--tls-cert`, `--tls-key`). Spouštěč
+pro kamarády bere certifikát, port a seznam povolených adres z `nastaveni.bat` a složku stavu jde
+dát i serveru bez přihlášení. Postup je v části Na hostingu.
+
+**Zkoušky:** `cargo test -p benilla-web-host`, 53 zkoušek. Přibyla zásoba (jména souborů, seznam,
+proud i se zabalením, učení, značky archivů) a certifikát dodaný zvenku. Nová animace odstínu
+efektů má tři zkoušky v `benilla-app` (`cargo test -p benilla-app --lib tint_clone`).
+
+Co zůstává:
+
+- **Z jiného počítače a na hostingu to vyzkoušené není**, stejně jako po fázi 3: server zatím
+  neposlouchal jinde než na `127.0.0.1`. Certifikát dodaný zvenku je vyzkoušený jen tady
+  a s certifikátem vydaným pro zkoušku: server se soubory PEM nastartoval, přes HTTPS vydal
+  přihlašovací stránku a klienta i data bez přihlášení odmítl. Se skutečným certifikátem od
+  Let's Encrypt vyzkoušený není.
+- **Edge a jiné grafické karty** vyzkoušené nejsou; všechna měření jsou z Chromu na kartě NVIDIA.
+- **Zásoba zabere v prohlížeči asi 600 MB** (soubory hry 370 MB, klient 220 MB). Prohlížeč ji smí
+  smazat, když na disku dochází místo; hráč pak stáhne všechno znovu.
+- **Seznam zásoby je potřeba udržovat.** Nové jednotky a mapy znamenají nové soubory. Server se
+  je naučí sám, ale až poté, co je první hráč stáhl po jednom a hra se mu přitom zadrhla. Po větší
+  změně hry stojí za to projít ji jednou v prohlížeči a pustit `web/zasoba_pridej.sh`.
+- **Velká bitva zůstává těžká.** Zátěžová zkouška, čtyřnásobek nejtěžší skutečné hry, běží i na
+  rychlém procesoru na 12 snímků za sekundu. Klient v prohlížeči má jedno vlákno, klient pro
+  Windows jich používá víc. Zbylý čas je rozložený rovnoměrně mezi částice, vykreslování,
+  animace, přepočet poloh a rušení dohraných efektů; žádná z těch věcí nebere víc než 7 %, takže
+  další zrychlení už není jedna oprava. Hra osmi hráčů s plnými arénami změřená není a výkon
+  nového sestavení na volném počítači taky ne.

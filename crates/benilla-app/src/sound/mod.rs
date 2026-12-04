@@ -38,6 +38,8 @@ mod mount;
 mod net;
 mod object_effect;
 // Crate-visible for the dev stall watchdog, which asks `output::device_open`.
+// web_client: na wasm32 bezi mixer na `output::web`, vetsina teto vrstvy tam zustava nepouzita.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) mod output;
 mod probe;
 mod reverb;

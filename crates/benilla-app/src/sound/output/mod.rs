@@ -35,6 +35,12 @@ mod device;
 #[cfg(not(target_os = "macos"))]
 #[path = "cpal.rs"]
 mod device;
+// web_client: v prohlizeci nejsou vlakna, takze tam mixer bezi na `web.rs` (Web Audio) misto
+// `OutputBackend`; z teto vrstvy pouziva jen nastaveni, okno meridel a udalosti.
+#[cfg(target_arch = "wasm32")]
+mod web;
+#[cfg(target_arch = "wasm32")]
+pub(super) use web::WebOutput;
 
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};

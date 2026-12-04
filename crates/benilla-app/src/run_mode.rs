@@ -36,9 +36,12 @@ pub(crate) fn capture_ui_opted_in() -> bool {
 /// typing" and nothing about who is present; [`unattended`] answers that. One credential alone is
 /// a typed login, and `$WOW_CHAR` alone is only the roster's fast path.
 pub(crate) fn env_login() -> bool {
+    // web_client (podle wenilly): pres `webenv`, ne `std::env`. V prohlizeci prijdou z objektu
+    // stranky nebo z adresy (`?user=&pass=`, jen kdyz to stranka povoli); na Windows je to totez
+    // co promenna prostredi.
     ["WOW_USER", "WOW_PASS"]
         .iter()
-        .all(|k| std::env::var_os(k).is_some())
+        .all(|k| crate::webenv::var(k).is_some())
         || std::env::var_os("WOW_PROBE_AS").is_some()
 }
 
@@ -228,7 +231,7 @@ pub(crate) fn fast_path() -> Option<Result<FastPath, String>> {
     }
     let decide = || {
         resolve(
-            |key| std::env::var(key).ok(),
+            crate::webenv::var,
             &declared_identities(),
             |user| crate::local_state::probe_lease_path(user).map_or(Ok(true), |p| take_lease(&p)),
         )
@@ -243,9 +246,7 @@ pub(crate) fn fast_path() -> Option<Result<FastPath, String>> {
 
 /// The character the roster's fast path seats: `$WOW_CHAR`, else [`fast_path`]'s.
 pub(crate) fn fast_path_character() -> Option<String> {
-    std::env::var("WOW_CHAR")
-        .ok()
-        .or_else(|| fast_path()?.ok()?.character)
+    crate::webenv::var("WOW_CHAR").or_else(|| fast_path()?.ok()?.character)
 }
 
 /// [`fast_path`]'s decision, with the environment, the declaration and the lease passed in;

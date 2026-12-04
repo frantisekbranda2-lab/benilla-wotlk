@@ -385,14 +385,23 @@ pub(super) fn discover_folder() -> Vec<Addon> {
     let Some(root) = root() else {
         return Vec::new();
     };
-    let Ok(entries) = std::fs::read_dir(&root) else {
-        return Vec::new(); // no addon folder is the normal case, not an error
+    // web_client: na strance slozku s addony vypisuje server stranky (`/hd/__list/...`).
+    #[cfg(target_arch = "wasm32")]
+    let mut names: Vec<String> = match benilla_formats::web::list_loose(&root) {
+        Ok((dirs, _)) => dirs,
+        Err(_) => return Vec::new(),
     };
-    let mut names: Vec<String> = entries
-        .flatten()
-        .filter(|e| e.path().is_dir())
-        .filter_map(|e| e.file_name().to_str().map(str::to_owned))
-        .collect();
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut names: Vec<String> = {
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            return Vec::new(); // no addon folder is the normal case, not an error
+        };
+        entries
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+            .collect()
+    };
     sort_by_directory_order(&mut names);
     names
         .into_iter()
@@ -415,12 +424,21 @@ pub(super) fn discover_folder() -> Vec<Addon> {
 /// `## Notes:` line must not make the addon vanish.
 fn manifest_in(dir: &Path, name: &str) -> Option<String> {
     let want = format!("{name}.toc");
-    let entry = std::fs::read_dir(dir).ok()?.flatten().find(|e| {
-        e.file_name()
-            .to_str()
-            .is_some_and(|f| f.eq_ignore_ascii_case(&want))
-    })?;
-    let bytes = std::fs::read(entry.path()).ok()?;
+    // web_client: na strance se soubor hleda ve vypisu slozky od serveru stranky a cte pres HTTP.
+    #[cfg(target_arch = "wasm32")]
+    let bytes = {
+        let path = benilla_formats::web::loose_file_in(dir, &want)?;
+        benilla_formats::web::read_loose(&path).ok()?
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let bytes = {
+        let entry = std::fs::read_dir(dir).ok()?.flatten().find(|e| {
+            e.file_name()
+                .to_str()
+                .is_some_and(|f| f.eq_ignore_ascii_case(&want))
+        })?;
+        std::fs::read(entry.path()).ok()?
+    };
     Some(benilla_ui::source::decode(&bytes).into_owned())
 }
 

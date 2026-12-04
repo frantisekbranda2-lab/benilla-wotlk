@@ -1,7 +1,7 @@
 //! The world session's write half: [`WorldWriter`] and one method per thing the player can do.
 //! Each family module mirrors its namesake in `crate::messages`, which builds the bodies.
 
-use std::net::TcpStream;
+use crate::transport::ConnWriter;
 
 use super::cipher::Encrypter;
 use anyhow::Result;
@@ -64,7 +64,7 @@ mod vendor;
 /// ([`WorldSession::set_active_mover`](super::WorldSession::set_active_mover)). Positions are raw
 /// WoW yards; `orientation` is radians.
 pub struct WorldWriter {
-    pub(super) stream: TcpStream,
+    pub(super) stream: ConnWriter,
     pub(super) encrypter: Encrypter,
     /// The character's faction language, set at login from its race, which a chat send naming no
     /// language carries. vmangos drops the whole message, dot-commands included, when the

@@ -14,6 +14,13 @@ impl WorldWriter {
         self.send(opcode::CMSG_PING, &messages::ping(sequence, last_rtt_ms))
     }
 
+    /// `CMSG_KEEP_ALIVE`, empty and unanswered: the server only restarts the session's idle timer
+    /// (AzerothCore `WorldSession::ResetTimeOutTime`), which a `CMSG_PING` does not do.
+    /// web_client: stranka, ktera nedostava snimky (skryta zalozka), tim drzi spojeni.
+    pub fn keep_alive(&mut self) -> Result<()> {
+        self.send(opcode::CMSG_KEEP_ALIVE, &[])
+    }
+
     /// `CMSG_LOGOUT_REQUEST`, empty: answered by `SMSG_LOGOUT_RESPONSE`, then
     /// `SMSG_LOGOUT_COMPLETE` when the logout ends (at once for a resting or GM character).
     pub fn logout_request(&mut self) -> Result<()> {

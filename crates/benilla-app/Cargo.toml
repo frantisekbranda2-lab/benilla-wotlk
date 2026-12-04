@@ -80,6 +80,9 @@ rand = "0.8"
 
 # web_client: na wasm32 neni schranka (arboard) ani mimalloc.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# web_client: sitove vlakno dotahne `async` sekvencer (`net/io.rs`) pres `block_on`. Na strance
+# bezi tataz budoucnost jako uloha `spawn_local`.
+futures-lite = "2.6.1"
 # The EditBox clipboard, on the main thread as NSPasteboard requires; bevy_egui's 3.x. Native-only:
 # arboard has no wasm32 backend (`textinput/clipboard.rs` falls back to no pasteboard there).
 arboard = "3"
@@ -116,6 +119,7 @@ web-sys = { version = "0.3", features = [
     "AudioBufferSourceNode",
     "AudioContext",
     "AudioContextOptions",
+    "AudioContextState",
     "AudioDestinationNode",
     "AudioNode",
     "AudioScheduledSourceNode",

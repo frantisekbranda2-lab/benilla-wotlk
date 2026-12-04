@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="cs">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hero Defense</title>
 <style>
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #000; }
@@ -8,6 +9,30 @@
   #stav { position: fixed; left: 0; right: 0; top: 45%; text-align: center; color: #c8b27a;
           font: 18px/1.5 Georgia, serif; pointer-events: none; }
   #stav.chyba { color: #e06c5a; pointer-events: auto; white-space: pre-wrap; padding: 0 10%; }
+  #prihlaseni { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+                background: radial-gradient(ellipse at center, #1c1508 0%, #000 75%);
+                font: 16px/1.4 Georgia, serif; color: #c8b27a; }
+  #prihlaseni[hidden], #stav[hidden] { display: none; }
+  #prihlaseni form { box-sizing: border-box; width: 320px; max-width: 92vw; padding: 26px 30px 20px;
+                     border: 1px solid #5a4a22; border-radius: 6px; background: #0d0a05;
+                     box-shadow: 0 0 60px #000; }
+  #prihlaseni h1 { margin: 0 0 16px; font-size: 26px; font-weight: normal; letter-spacing: 1px;
+                   text-align: center; color: #f0d890; }
+  #prihlaseni label { display: block; margin: 12px 0 4px; font-size: 14px; }
+  #prihlaseni input { box-sizing: border-box; width: 100%; padding: 8px 10px; font: inherit;
+                      color: #f4e9c8; background: #1a140a; border: 1px solid #5a4a22; border-radius: 3px; }
+  #prihlaseni input:focus { outline: none; border-color: #c8a24a; }
+  #prihlaseni button { box-sizing: border-box; width: 100%; margin-top: 20px; padding: 10px; font: inherit;
+                       color: #1a1206; background: #c8a24a; border: 0; border-radius: 3px; cursor: pointer; }
+  #prihlaseni button:hover { background: #dcb65c; }
+  #prihlaseni button:disabled { background: #6b5a30; cursor: default; }
+  #hlaska { min-height: 2.8em; margin: 14px 0 0; font-size: 14px; text-align: center; color: #c8b27a; }
+  #hlaska.chyba { color: #e06c5a; }
+  #sezeni { margin: 8px 0 0; font-size: 12px; text-align: center; color: #8a7a52; }
+  #sezeni a { color: #c8b27a; }
+  #pozadi { position: fixed; left: 10px; bottom: 8px; color: #c8b27a; font: 12px/1.4 Georgia, serif;
+            opacity: .8; pointer-events: none; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+  #pozadi[hidden] { display: none; }
 </style>
 <!-- Lua v klientu je prelozena proti WASI; par funkci, ktere z nej vola, dodava wasi_stubs.js. -->
 <script type="importmap">{"imports":{"wasi_snapshot_preview1":"./wasi_stubs.js"}}</script>
@@ -31,48 +56,316 @@
 </script>
 <canvas id="benilla" tabindex="0"></canvas>
 <div id="stav">Načítám Hero Defense…</div>
+<div id="pozadi" hidden></div>
+<!-- Prihlaseni pro kamarady. Ukaze se jen na serveru s prihlasenim (`/api/session` rekne `auth`).
+     Skutecny formular se jmeny poli `username` a `password`, aby ho umel vyplnit spravce hesel. -->
+<div id="prihlaseni" hidden>
+  <form method="post" autocomplete="on">
+    <h1>Hero Defense</h1>
+    <label for="ucet">Účet</label>
+    <input id="ucet" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="16" required>
+    <label for="heslo">Heslo</label>
+    <input id="heslo" name="password" type="password" autocomplete="current-password" maxlength="16" required>
+    <button id="vstup" type="submit">Přihlásit a hrát</button>
+    <p id="hlaska"></p>
+    <p id="sezeni" hidden></p>
+  </form>
+</div>
 <script>
   // Nastaveni klienta, ktere je na Windows v promennych prostredi (`benilla_app::webenv`):
-  // slozky Hero Defense na serveru stranky. `dev_query_creds` dovoli zkusebni prihlaseni z adresy
-  // (`?user=&pass=`); stranka pro hrace ho nenastavi.
+  // slozky Hero Defense na serveru stranky. Prihlaseni z adresy (`?user=&pass=`, klic
+  // `dev_query_creds`) zapina az skript nize a jen na serveru pro zkousky na tomto pocitaci;
+  // stranka pro kamarady ho nezapne nikdy, aby heslo neskoncilo v adrese.
   window.__benilla_env = {
     hd_assets: '/hd/assets',
     hd_glue: '/hd/glue',
-    dev_query_creds: '1',
+    // Vychozi Config.wtf noveho hrace (jako `vychozi_Config.wtf` v balicku pro Windows): bez
+    // jmena realmu klient po prvnim prihlaseni ukaze vyber realmu WoW misto vyberu hrdiny.
+    hd_config: 'SET movie "0"\nSET realmName "AzerothCore"\n',
   };
-  const stav = document.getElementById('stav');
   // Klient hlasi, kdy dobehl start a kdy je videt prvni obrazovka (`webprogress.rs`).
   window.__benilla_progress = (faze) => {
-    if (faze === 'startup') stav.textContent = 'Připravuji menu…';
-    if (faze === 'ready') stav.remove();
+    const stav = document.getElementById('stav');
+    if (faze === 'startup' && stav) stav.textContent = 'Připravuji menu…';
+    if (faze === 'ready') {
+      if (stav) stav.remove();
+      // Klient si nastaveni precetl pri startu; jmeno a heslo z formulare uz na strance byt nemusi.
+      delete window.__benilla_env.user;
+      delete window.__benilla_env.pass;
+    }
   };
   window.addEventListener('error', (e) => {
-    if (!stav.isConnected) return;
+    const stav = document.getElementById('stav');
+    if (!stav) return;
+    stav.hidden = false;
     stav.className = 'chyba';
     stav.textContent = 'Klient se nespustil: ' + (e.message || e.error);
   });
 </script>
 <script type="module">
-  import init from './benilla_web.js';
-  import { bind } from './wasi_stubs.js';
   const stav = document.getElementById('stav');
-  if (!navigator.gpu) {
+  const okno = document.getElementById('prihlaseni');
+  const chyba = (text) => {
+    stav.hidden = false;
     stav.className = 'chyba';
-    stav.textContent = 'Tento prohlížeč neumí WebGPU. Použij aktuální Chrome nebo Edge.';
-  } else {
+    stav.textContent = text;
+  };
+
+  // Podil, na ktery server za behu zabali proud se soubory hry; jen pro odhad v ukazateli.
+  // Zmereno: 277 MB souboru pred startem slo po siti jako 120 MB (brotli i gzip vychazi stejne).
+  const POMER_DAT = 0.45;
+
+  // Ukazatel stahovani. Klient (wasm) a soubory hry se stahuji soubezne a ukazuji se jako jedno
+  // cislo; kazdy vazi tolik, kolik ho jde po siti.
+  function ukazatel() {
+    const klient = { ma: 0, celkem: 0, vaha: 0, hotovo: false };
+    const data = { ma: 0, celkem: 0, hotovo: false };
+    let naposled = 0;
+    const kresli = (hned) => {
+      const ted = performance.now();
+      if (!hned && ted - naposled < 200) return;
+      naposled = ted;
+      if (!stav.isConnected || stav.className === 'chyba') return;
+      if (klient.hotovo && data.hotovo) {
+        stav.textContent = 'Spouštím hru…';
+        return;
+      }
+      const vahaDat = data.celkem * POMER_DAT;
+      const vaha = klient.vaha + vahaDat;
+      if (!klient.celkem || !vaha) {
+        const mb = ((klient.ma + data.ma) / 1048576).toFixed(0);
+        stav.textContent = `Stahuji hru… ${mb} MB`;
+        return;
+      }
+      const hotovo = (klient.ma / klient.celkem) * klient.vaha
+        + (data.celkem ? data.ma / data.celkem : 0) * vahaDat;
+      const procent = Math.min(99, Math.floor((100 * hotovo) / vaha));
+      // Prvni navsteva: at je videt, ze se stahuje hodne a ze to priste nebude.
+      const poprve = vahaDat > (30 << 20)
+        ? ` (poprvé asi ${Math.max(1, Math.round(vaha / (10 << 20))) * 10} MB, příště už jen změny)`
+        : '';
+      stav.textContent = `Stahuji hru… ${procent} %${poprve}`;
+    };
+    return {
+      klient(ma, celkem, vaha, hotovo) {
+        Object.assign(klient, { ma, celkem, vaha, hotovo });
+        kresli(hotovo);
+      },
+      data(ma, celkem) {
+        Object.assign(data, { ma, celkem });
+        kresli(false);
+      },
+      dataHotova() {
+        data.hotovo = true;
+        data.ma = data.celkem;
+        kresli(true);
+      },
+    };
+  }
+
+  // Klient (wasm) se stahuje se zobrazenim prubehu: ma kolem 200 MB, zabaleny pro prenos kolem
+  // 20 MB. Proud jde dal do prekladace tak, jak prichazi, takze se preklada uz behem stahovani.
+  // Se zasobou se stahne jen jednou: priste ho stranka vezme z uloziste prohlizece.
+  async function klient(postup, zasoba) {
+    if (zasoba) {
+      try {
+        const ulozeny = await zasoba.klient('./benilla_web_bg.wasm', postup);
+        if (ulozeny) return ulozeny;
+      } catch (e) {
+        console.warn('klient z uloziste prohlizece nejde, stahuji ho obycejne:', e);
+      }
+    }
+    const odpoved = await fetch('./benilla_web_bg.wasm');
+    if (!odpoved.ok || !odpoved.body) return odpoved;
+    // Zabaleny prenos: `Content-Length` je velikost po zabaleni, ale stranka pocita bajty po
+    // rozbaleni. Velikost pred zabalenim proto posila server zvlast.
+    const zabaleno = Boolean(odpoved.headers.get('Content-Encoding'));
+    const delka = Number(odpoved.headers.get('Content-Length')) || 0;
+    const celkem = Number(odpoved.headers.get('X-Hd-Velikost')) || (zabaleno ? 0 : delka);
+    const vaha = zabaleno ? (delka || celkem / 10) : celkem;
+    let prislo = 0;
+    const pocitadlo = new TransformStream({
+      transform(kus, dal) {
+        prislo += kus.byteLength;
+        postup(prislo, celkem, vaha, false);
+        dal.enqueue(kus);
+      },
+      flush() {
+        postup(celkem || prislo, celkem || prislo, vaha, true);
+      },
+    });
+    return new Response(odpoved.body.pipeThrough(pocitadlo), {
+      status: odpoved.status,
+      statusText: odpoved.statusText,
+      headers: { 'Content-Type': odpoved.headers.get('Content-Type') || 'application/wasm' },
+    });
+  }
+
+  // Soubory hry do zasoby v prohlizeci (`zasoba.js`): co klient potrebuje pred startem, stahne se
+  // jednim proudem a priste uz se nestahuje. `?zasoba=0` ji vypne (klient pak cte kazdy soubor ze
+  // serveru zvlast), `?zasoba=smaz` ji nejdriv vyprazdni.
+  const volbaZasoby = new URLSearchParams(location.search).get('zasoba');
+  async function nactiZasobu() {
+    if (volbaZasoby === '0') return null;
     try {
+      return await import('./zasoba.js');
+    } catch (e) {
+      console.warn('zasoba se nenacetla, klient cte kazdy soubor zvlast:', e);
+      return null;
+    }
+  }
+
+  async function soubory(ukaz, zasoba) {
+    if (!zasoba) return;
+    await zasoba.priprav({ smazat: volbaZasoby === 'smaz', postup: ukaz.data });
+    // Zbytek (soubory, bez kterych klient nastartuje) se stahuje za behu hry.
+    const radek = document.getElementById('pozadi');
+    let naposled = 0;
+    zasoba.pozadi((ma, celkem) => {
+      const ted = performance.now();
+      if (!celkem || ted - naposled < 500) return;
+      naposled = ted;
+      radek.hidden = false;
+      radek.textContent = `Stahuji další soubory hry… ${Math.min(99, Math.floor((100 * ma) / celkem))} %`;
+    }).finally(() => radek.remove());
+  }
+
+  // Spusti klienta. `ucet` jsou jmeno a heslo z formulare: klient se jimi do hry prihlasi sam,
+  // takze je hrac nepise dvakrat. Zustavaji jen v pameti stranky, do adresy ani do uloziste nejdou.
+  async function spust(ucet) {
+    if (!navigator.gpu) {
+      chyba(window.isSecureContext
+        ? 'Tento prohlížeč neumí WebGPU. Použij aktuální Chrome nebo Edge.'
+        : 'Stránka neběží zabezpečeně, a proto v ní není WebGPU. Adresa musí začínat https://');
+      return;
+    }
+    if (ucet) Object.assign(window.__benilla_env, ucet);
+    stav.hidden = false;
+    // Klavesy patri hre hned, ne az po prvnim kliknuti do ni.
+    document.getElementById('benilla').focus();
+    try {
+      const ukaz = ukazatel();
+      const zasoba = await nactiZasobu();
+      // `?zasoba=smaz`: nejdriv vyprazdnit, at se klient nebere z uloziste, ktere se prave maze.
+      if (zasoba && volbaZasoby === 'smaz') await zasoba.zahodKlienta();
+      // Klient se stahuje a preklada soubezne se soubory hry; spusti se, az je oboji.
+      const preloz = async () => {
+        try {
+          return await WebAssembly.compileStreaming(klient(ukaz.klient, zasoba));
+        } catch (e) {
+          // Ulozeny klient je poskozeny: pryc s nim a jeste jednou ze site.
+          if (!zasoba || !(await zasoba.zahodKlienta())) throw e;
+          console.warn('ulozeny klient nesel prelozit, stahuji ho znovu:', e);
+          return WebAssembly.compileStreaming(klient(ukaz.klient, null));
+        }
+      };
+      const modul = preloz();
+      modul.catch(() => {});
+      const [{ default: init }, { bind }] = await Promise.all([
+        import('./benilla_web.js'),
+        import('./wasi_stubs.js'),
+        soubory(ukaz, zasoba).finally(() => ukaz.dataHotova()),
+      ]);
       // `init()` vytvori modul a tim spusti `start()` (crates/benilla-web); `bind` musi prijit az
       // potom, kdy uz existuje pamet modulu, do ktere nahrady WASI zapisuji.
-      const w = await init();
+      const w = await init({ module_or_path: await modul });
       bind(w.memory);
     } catch (e) {
       // winit ukoncuje `run` vyjimkou, kterou preda rizeni smycce prohlizece; to chyba neni.
       if (!String(e && e.message).includes('Using exceptions for control flow')) {
-        stav.className = 'chyba';
-        stav.textContent = 'Klient se nespustil: ' + (e && e.message || e);
+        chyba('Klient se nespustil: ' + (e && e.message || e));
         throw e;
       }
     }
   }
+
+  const cekani = (s) => (s >= 90 ? `${Math.ceil(s / 60)} min` : `${s} s`);
+
+  function formular(prihlaseny) {
+    const form = okno.querySelector('form');
+    const hlaska = document.getElementById('hlaska');
+    const tlacitko = document.getElementById('vstup');
+    const rekni = (text, jeChyba) => {
+      hlaska.className = jeChyba ? 'chyba' : '';
+      hlaska.textContent = text;
+    };
+    stav.hidden = true;
+    okno.hidden = false;
+    form.username.focus();
+    if (prihlaseny) {
+      // Sezeni z minula jeste plati. Heslo je potreba i tak (klient se jim prihlasuje do hry),
+      // takze formular zustava; navic jde sezeni zrusit, treba na cizim pocitaci.
+      const radek = document.getElementById('sezeni');
+      const odkaz = document.createElement('a');
+      odkaz.href = '#';
+      odkaz.textContent = 'Odhlásit';
+      odkaz.addEventListener('click', async (e) => {
+        e.preventDefault();
+        await fetch('/api/logout', { method: 'POST', cache: 'no-store' }).catch(() => {});
+        radek.hidden = true;
+      });
+      radek.append(`Tento prohlížeč je přihlášený jako ${prihlaseny}. `, odkaz);
+      radek.hidden = false;
+    }
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (tlacitko.disabled) return;
+      const ucet = { user: form.username.value.trim(), pass: form.password.value };
+      tlacitko.disabled = true;
+      rekni('Přihlašuji…', false);
+      let odpoved;
+      let telo = {};
+      try {
+        odpoved = await fetch('/api/login', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(ucet),
+        });
+        telo = await odpoved.json().catch(() => ({}));
+      } catch {
+        rekni('Server stránky neodpovídá. Zkus to za chvíli.', true);
+        tlacitko.disabled = false;
+        return;
+      }
+      if (odpoved.ok && telo.ok) {
+        // Formular zmizi ze stranky: podle toho prohlizec pozna povedene prihlaseni a nabidne
+        // ulozeni hesla.
+        okno.remove();
+        spust(ucet);
+        return;
+      }
+      const zpravy = {
+        credentials: 'Špatné jméno nebo heslo.' + (telo.wait ? ` Další pokus za ${cekani(telo.wait)}.` : ''),
+        locked: `Příliš mnoho špatných pokusů. Zkus to znovu za ${cekani(telo.wait || 60)}.`,
+        busy: 'Přihlášení už probíhá, chvilku počkej.',
+        server: 'Herní server neodpovídá. Zkus to za chvíli.',
+      };
+      rekni(zpravy[telo.error] || `Přihlášení se nepovedlo (${odpoved.status}).`, true);
+      tlacitko.disabled = false;
+      form.password.select();
+    });
+  }
+
+  async function start() {
+    // Server stranky rekne, v jakem rezimu bezi: zkousky na tomto pocitaci (bez prihlaseni), nebo
+    // pro kamarady (formular).
+    let sezeni;
+    try {
+      const odpoved = await fetch('/api/session', { cache: 'no-store' });
+      if (!odpoved.ok) throw new Error('HTTP ' + odpoved.status);
+      sezeni = await odpoved.json();
+    } catch (e) {
+      chyba('Server stránky neodpovídá (' + (e && e.message || e) + '). Zkus stránku načíst znovu.');
+      return;
+    }
+    if (sezeni.auth) {
+      formular(sezeni.user);
+      return;
+    }
+    if (sezeni.dev) window.__benilla_env.dev_query_creds = '1';
+    spust(null);
+  }
+  start();
 </script>
 </html>

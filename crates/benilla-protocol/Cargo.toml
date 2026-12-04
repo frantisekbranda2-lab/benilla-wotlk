@@ -17,6 +17,9 @@ clap.workspace = true
 benilla-srp = { path = "../benilla-srp" }
 benilla-warden = { path = "../benilla-warden" }
 flate2 = "1.0"
+# web_client: cteni ze spojeni je `async` (`src/transport`), aby v prohlizeci mohlo cekat na
+# smycku udalosti. Na Windows tytez budoucnosti dotahne `block_on` na sitovem vlakne.
+futures-lite = "2.6.1"
 sha1.workspace = true
 # Derives `SessionEventKind`, `SessionEvent`'s fieldless twin that the handler table keys on.
 strum = { version = "0.26", features = ["derive"] }
@@ -25,3 +28,22 @@ strum = { version = "0.26", features = ["derive"] }
 # The SRP probe example re-derives the handshake by hand, to vary what `benilla-srp` fixes.
 num-bigint = "0.4.6"
 rand = "0.8.6"
+
+# web_client: telo transportu pro prohlizec (`src/transport/web.rs`): WebSocket stranky, casovac,
+# ktery omezuje cekani na cteni, a `SendWrapper`, diky kteremu muze zapisova polovina zit ve zdroji
+# Bevy. wasm-bindgen musi presne sedet s nastrojem wasm-bindgen (0.2.122).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3.99"
+send_wrapper = "0.6"
+wasm-bindgen = "=0.2.122"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3.99", features = [
+    "BinaryType",
+    "CloseEvent",
+    "ErrorEvent",
+    "Event",
+    "Location",
+    "MessageEvent",
+    "WebSocket",
+    "Window",
+] }

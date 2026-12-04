@@ -17,13 +17,13 @@ use axum::routing::get;
 use axum::Router;
 
 /// Koreny: cast adresy za `/hd/` a slozka na disku.
-type Roots = Arc<Vec<(&'static str, PathBuf)>>;
+pub type Roots = Arc<Vec<(&'static str, PathBuf)>>;
 
-pub fn router(roots: Vec<(&'static str, PathBuf)>) -> Router {
+pub fn router(roots: Roots) -> Router {
     Router::new()
         .route("/hd/__list/{*path}", get(list))
         .route("/hd/{*path}", get(file).head(file))
-        .with_state(Arc::new(roots))
+        .with_state(roots)
 }
 
 /// Cast adresy za `prefix`, dekodovana, s `/` jako oddelovacem.
@@ -37,7 +37,7 @@ fn tail(uri: &Uri, prefix: &str) -> String {
 /// Najde `rel` pod nekterym korenem. Kazda cast cesty se hleda ve vypisu slozky bez ohledu na
 /// velikost pismen; `..`, prazdne casti a cokoli s dvojteckou se odmitne, takze cesta koren
 /// neopusti.
-fn resolve(roots: &[(&'static str, PathBuf)], rel: &str) -> Option<PathBuf> {
+pub fn resolve(roots: &[(&'static str, PathBuf)], rel: &str) -> Option<PathBuf> {
     let rel = rel.trim_matches('/');
     let (root, rest) = roots.iter().find_map(|(prefix, dir)| {
         let head = rel.get(..prefix.len())?;
@@ -96,24 +96,27 @@ async fn file(method: Method, uri: Uri, State(roots): State<Roots>) -> Response 
     }
 }
 
+/// Obsah slozky `rel` jako telo `/hd/__list/...`: `{"dirs":[...],"files":[...]}`, serazene.
+/// `None`, kdyz to slozka neni. Blokuje.
+pub fn list_json(roots: &[(&'static str, PathBuf)], rel: &str) -> Option<String> {
+    let dir = resolve(roots, rel).filter(|p| p.is_dir())?;
+    let (mut dirs, mut files) = (Vec::new(), Vec::new());
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if entry.path().is_dir() {
+            dirs.push(name);
+        } else {
+            files.push(name);
+        }
+    }
+    dirs.sort();
+    files.sort();
+    Some(serde_json::json!({ "dirs": dirs, "files": files }).to_string())
+}
+
 async fn list(uri: Uri, State(roots): State<Roots>) -> Response {
     let rel = tail(&uri, "/hd/__list/");
-    let listed = tokio::task::spawn_blocking(move || {
-        let dir = resolve(&roots, &rel).filter(|p| p.is_dir())?;
-        let (mut dirs, mut files) = (Vec::new(), Vec::new());
-        for entry in std::fs::read_dir(dir).ok()?.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if entry.path().is_dir() {
-                dirs.push(name);
-            } else {
-                files.push(name);
-            }
-        }
-        dirs.sort();
-        files.sort();
-        Some(serde_json::json!({ "dirs": dirs, "files": files }).to_string())
-    })
-    .await;
+    let listed = tokio::task::spawn_blocking(move || list_json(&roots, &rel)).await;
     match listed {
         Ok(Some(body)) => (
             [

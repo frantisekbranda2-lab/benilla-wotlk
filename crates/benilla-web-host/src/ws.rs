@@ -2,6 +2,10 @@
 //! otevre tento WebSocket a proxy jeho binarni ramce preposila na prihlasovaci (3724) nebo herni
 //! (8085) server a zpet. Port se kontroluje proti pevnemu seznamu, jinak by proxy pustila klienta
 //! na cokoli, co na pocitaci posloucha. Prevzato z wenilly (`wenilla-host/src/ws.rs`).
+//!
+//! Kdo smi most otevrit, hlida brana ([`crate::auth::gate`]): dotaz musi prijit ze stranky tohoto
+//! serveru (`Origin`) a v rezimu s prihlasenim nest platne sezeni. Bezici spojeni pak sezeni drzi
+//! nazivu ([`crate::auth::Hold`]), takze dlouha hra o prihlaseni neprijde.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,22 +15,30 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::Router;
+use axum::{Extension, Router};
 use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+
+use crate::auth::{Auth, Granted};
 
 #[derive(Clone)]
 struct WsState {
     /// Port a pocitac, ktery proxy pro nej vytoci. Klice jsou zaroven seznam povolenych portu.
     upstreams: Arc<HashMap<u16, Arc<str>>>,
+    auth: Arc<Auth>,
 }
 
-pub fn router(upstream: impl Into<Arc<str>>, allowed: impl IntoIterator<Item = u16>) -> Router {
+pub fn router(
+    upstream: impl Into<Arc<str>>,
+    allowed: impl IntoIterator<Item = u16>,
+    auth: Arc<Auth>,
+) -> Router {
     let upstream: Arc<str> = upstream.into();
     Router::new()
         .route("/ws/{port}", get(upgrade))
         .with_state(WsState {
+            auth,
             upstreams: Arc::new(
                 allowed
                     .into_iter()
@@ -40,23 +52,42 @@ pub fn router(upstream: impl Into<Arc<str>>, allowed: impl IntoIterator<Item = u
 async fn upgrade(
     State(state): State<WsState>,
     Path(port): Path<u16>,
+    granted: Option<Extension<Granted>>,
     ws: WebSocketUpgrade,
 ) -> Response {
     let Some(upstream) = state.upstreams.get(&port).cloned() else {
         return StatusCode::FORBIDDEN.into_response();
     };
+    // S prihlasenim se spojeni zapocita k sezeni: drzi ho nazivu a jedno sezeni jich nema
+    // neomezene.
+    let hold = match &granted {
+        Some(Extension(granted)) => match state.auth.hold(granted) {
+            Some(hold) => Some(hold),
+            None => return StatusCode::TOO_MANY_REQUESTS.into_response(),
+        },
+        None => None,
+    };
+    // Server se vytoci jeste pred prijetim WebSocketu. Kdyz neodpovi, klient dostane odmitnute
+    // spojeni a ukaze, ze server neodpovida; jinak by se mu spojeni otevrelo a hned zase spadlo.
+    let tcp = match TcpStream::connect((&*upstream, port)).await {
+        Ok(tcp) => tcp,
+        Err(e) => {
+            eprintln!("ws: server {upstream}:{port} neodpovida: {e}");
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+    };
     ws.on_upgrade(move |socket| async move {
-        if let Err(e) = relay(socket, &upstream, port).await {
+        let _hold = hold;
+        if let Err(e) = relay(socket, tcp).await {
             eprintln!("ws: spojeni na port {port} skoncilo: {e}");
         }
     })
 }
 
-/// Jedno spojeni: vytoci server a prelevá bajty obema smery, dokud obe strany nezavrou. Jeden
+/// Jedno spojeni na uz vytoceny server: prelevá bajty obema smery, dokud obe strany nezavrou. Jeden
 /// precteny kus TCP je jeden binarni ramec a naopak. Kazdy smer konci sam a svuj konec preda
 /// druhe strane (`join!`, ne `select!`), jinak by se klientovi nevratil zaviraci ramec.
-async fn relay(ws: WebSocket, upstream: &str, port: u16) -> anyhow::Result<()> {
-    let tcp = TcpStream::connect((upstream, port)).await?;
+async fn relay(ws: WebSocket, tcp: TcpStream) -> anyhow::Result<()> {
     tcp.set_nodelay(true)?;
     let (mut tcp_r, mut tcp_w) = tcp.into_split();
     let (mut ws_tx, mut ws_rx) = ws.split();

@@ -7,8 +7,54 @@ use std::net::Ipv4Addr;
 use anyhow::{bail, Result};
 use sha1::{Digest, Sha1};
 
-use crate::wire::{read_array, read_cstring, read_f32_le, read_u16_le, read_u32_le, read_u8};
+use crate::transport::{Blocking, ReadExactAsync};
 use crate::{RealmInfo, CLIENT_BUILD};
+
+/// web_client: odpovedi prihlaseni se ctou primo ze spojeni, bajt po bajtu, a delky jsou az
+/// v datech. V prohlizeci cteni nesmi blokovat, proto tu jsou cekane dvojniky ctecek z
+/// [`crate::wire`], ktere dal slouzi rozboru tel paketu v pameti.
+mod aio {
+    use std::io;
+
+    use crate::transport::ReadExactAsync;
+
+    pub(super) async fn read_array<const N: usize>(
+        r: &mut impl ReadExactAsync,
+    ) -> io::Result<[u8; N]> {
+        let mut b = [0u8; N];
+        r.read_exact_async(&mut b).await?;
+        Ok(b)
+    }
+
+    pub(super) async fn read_u8(r: &mut impl ReadExactAsync) -> io::Result<u8> {
+        Ok(read_array::<1>(r).await?[0])
+    }
+
+    pub(super) async fn read_u16_le(r: &mut impl ReadExactAsync) -> io::Result<u16> {
+        Ok(u16::from_le_bytes(read_array::<2>(r).await?))
+    }
+
+    pub(super) async fn read_u32_le(r: &mut impl ReadExactAsync) -> io::Result<u32> {
+        Ok(u32::from_le_bytes(read_array::<4>(r).await?))
+    }
+
+    pub(super) async fn read_f32_le(r: &mut impl ReadExactAsync) -> io::Result<f32> {
+        Ok(f32::from_bits(read_u32_le(r).await?))
+    }
+
+    /// A NUL-terminated string, the NUL consumed; invalid UTF-8 is lossily replaced.
+    pub(super) async fn read_cstring(r: &mut impl ReadExactAsync) -> io::Result<String> {
+        let mut bytes = Vec::new();
+        loop {
+            let b = read_u8(r).await?;
+            if b == 0 {
+                break;
+            }
+            bytes.push(b);
+        }
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+}
 
 const CMD_AUTH_LOGON_CHALLENGE: u8 = 0x00;
 const CMD_AUTH_LOGON_PROOF: u8 = 0x01;
@@ -113,13 +159,13 @@ pub fn write_logon_challenge(
 
 /// Read the challenge reply: the SRP6 inputs, `None` for [`SUCCESS_SURVEY`] (a success that
 /// carries none), or an [`AuthReject`].
-pub fn read_challenge_reply(r: &mut impl Read) -> Result<Option<ChallengeReply>> {
-    let opcode = read_u8(r)?;
+pub async fn read_challenge_reply_async(r: &mut impl ReadExactAsync) -> Result<Option<ChallengeReply>> {
+    let opcode = aio::read_u8(r).await?;
     if opcode != CMD_AUTH_LOGON_CHALLENGE {
         bail!("expected CMD_AUTH_LOGON_CHALLENGE (0x00), got {opcode:#x}");
     }
-    let _protocol_version = read_u8(r)?;
-    let result = read_u8(r)?;
+    let _protocol_version = aio::read_u8(r).await?;
+    let result = aio::read_u8(r).await?;
     if result == SUCCESS_SURVEY {
         return Ok(None);
     }
@@ -130,30 +176,30 @@ pub fn read_challenge_reply(r: &mut impl Read) -> Result<Option<ChallengeReply>>
         }
         .into());
     }
-    let server_public_key = read_array::<32>(r)?;
-    let generator_len = read_u8(r)?;
+    let server_public_key = aio::read_array::<32>(r).await?;
+    let generator_len = aio::read_u8(r).await?;
     let mut generator = vec![0u8; generator_len as usize];
-    r.read_exact(&mut generator)?;
+    r.read_exact_async(&mut generator).await?;
     let generator = match generator.first() {
         Some(&g) => g,
         None => bail!("server sent an empty generator"),
     };
-    let prime_len = read_u8(r)? as usize;
+    let prime_len = aio::read_u8(r).await? as usize;
     let mut prime = vec![0u8; prime_len];
-    r.read_exact(&mut prime)?;
+    r.read_exact_async(&mut prime).await?;
     let large_safe_prime: [u8; 32] = prime
         .as_slice()
         .try_into()
         .map_err(|_| anyhow::anyhow!("large safe prime was {prime_len} bytes, expected 32"))?;
-    let salt = read_array::<32>(r)?;
+    let salt = aio::read_array::<32>(r).await?;
     // Read to the end: login packets are not length-framed, so leftover bytes desync the next
     // read. `security_flag` and the PIN block are unused but must be consumed.
-    let crc_salt = read_array::<16>(r)?;
-    let security_flag = read_u8(r)?;
+    let crc_salt = aio::read_array::<16>(r).await?;
+    let security_flag = aio::read_u8(r).await?;
     if security_flag & 0x01 != 0 {
         // PIN: pin_grid_seed (u32) + pin_salt[16]; vmangos always sends security_flag 0.
-        let _pin_grid_seed = read_u32_le(r)?;
-        let _pin_salt = read_array::<16>(r)?;
+        let _pin_grid_seed = aio::read_u32_le(r).await?;
+        let _pin_salt = aio::read_array::<16>(r).await?;
     }
     Ok(Some(ChallengeReply {
         server_public_key,
@@ -162,6 +208,12 @@ pub fn read_challenge_reply(r: &mut impl Read) -> Result<Option<ChallengeReply>>
         salt,
         crc_salt,
     }))
+}
+
+/// web_client: blokujici dvojce [`read_challenge_reply_async`] nad `std::io::Read`, pro nastroje,
+/// sondy a zkousky.
+pub fn read_challenge_reply(r: &mut impl Read) -> Result<Option<ChallengeReply>> {
+    futures_lite::future::block_on(read_challenge_reply_async(&mut Blocking(r)))
 }
 
 // --- the version (client-integrity) proof --------------------------------------------------------
@@ -238,12 +290,12 @@ pub fn write_logon_proof(
 /// Read the proof reply: the server's `M2`, `None` for [`SUCCESS_SURVEY`] (a success with no `M2`
 /// read), or an [`AuthReject`]. After `M2`, the success reply carries `u32 account_flags,
 /// u32 hardware_survey_id, u16 login_flags`.
-pub fn read_proof_reply(r: &mut impl Read) -> Result<Option<[u8; 20]>> {
-    let opcode = read_u8(r)?;
+pub async fn read_proof_reply_async(r: &mut impl ReadExactAsync) -> Result<Option<[u8; 20]>> {
+    let opcode = aio::read_u8(r).await?;
     if opcode != CMD_AUTH_LOGON_PROOF {
         bail!("expected CMD_AUTH_LOGON_PROOF (0x01), got {opcode:#x}");
     }
-    let result = read_u8(r)?;
+    let result = aio::read_u8(r).await?;
     if result == SUCCESS_SURVEY {
         return Ok(None);
     }
@@ -255,11 +307,16 @@ pub fn read_proof_reply(r: &mut impl Read) -> Result<Option<[u8; 20]>> {
         }
         .into());
     }
-    let server_proof = read_array::<20>(r)?;
-    let _account_flags = read_u32_le(r)?;
-    let _hardware_survey_id = read_u32_le(r)?;
-    let _login_flags = read_u16_le(r)?;
+    let server_proof = aio::read_array::<20>(r).await?;
+    let _account_flags = aio::read_u32_le(r).await?;
+    let _hardware_survey_id = aio::read_u32_le(r).await?;
+    let _login_flags = aio::read_u16_le(r).await?;
     Ok(Some(server_proof))
+}
+
+/// web_client: blokujici dvojce [`read_proof_reply_async`].
+pub fn read_proof_reply(r: &mut impl Read) -> Result<Option<[u8; 20]>> {
+    futures_lite::future::block_on(read_proof_reply_async(&mut Blocking(r)))
 }
 
 /// Send `CMD_REALM_LIST_Client` (opcode + a `u32` padding of 0).
@@ -275,28 +332,28 @@ const REALM_FLAG_SPECIFY_BUILD: u8 = 0x04;
 /// Read `CMD_REALM_LIST_Server` into the advertised realms: a `u16` count, each realm typed with a
 /// `u8` and a `u8` lock, and `u8 major, minor, patch, u16 build` appended to a realm flagged
 /// [`REALM_FLAG_SPECIFY_BUILD`].
-pub fn read_realm_list(r: &mut impl Read) -> Result<Vec<RealmInfo>> {
-    let opcode = read_u8(r)?;
+pub async fn read_realm_list_async(r: &mut impl ReadExactAsync) -> Result<Vec<RealmInfo>> {
+    let opcode = aio::read_u8(r).await?;
     if opcode != CMD_REALM_LIST {
         bail!("expected CMD_REALM_LIST (0x10), got {opcode:#x}");
     }
-    let _size = read_u16_le(r)?;
-    let _header_padding = read_u32_le(r)?;
-    let number_of_realms = read_u16_le(r)?;
+    let _size = aio::read_u16_le(r).await?;
+    let _header_padding = aio::read_u32_le(r).await?;
+    let number_of_realms = aio::read_u16_le(r).await?;
     let mut realms = Vec::with_capacity(usize::from(number_of_realms.min(256)));
     for _ in 0..number_of_realms {
-        let realm_type = u32::from(read_u8(r)?);
-        let _locked = read_u8(r)?;
-        let flags = read_u8(r)?;
-        let name = read_cstring(r)?;
-        let address = read_cstring(r)?;
-        let population = read_f32_le(r)?;
-        let characters = read_u8(r)?;
-        let category = read_u8(r)?;
-        let id = read_u8(r)?;
+        let realm_type = u32::from(aio::read_u8(r).await?);
+        let _locked = aio::read_u8(r).await?;
+        let flags = aio::read_u8(r).await?;
+        let name = aio::read_cstring(r).await?;
+        let address = aio::read_cstring(r).await?;
+        let population = aio::read_f32_le(r).await?;
+        let characters = aio::read_u8(r).await?;
+        let category = aio::read_u8(r).await?;
+        let id = aio::read_u8(r).await?;
         if flags & REALM_FLAG_SPECIFY_BUILD != 0 {
-            let _version = read_array::<3>(r)?;
-            let _build = read_u16_le(r)?;
+            let _version = aio::read_array::<3>(r).await?;
+            let _build = aio::read_u16_le(r).await?;
         }
         realms.push(RealmInfo {
             name,
@@ -309,8 +366,13 @@ pub fn read_realm_list(r: &mut impl Read) -> Result<Vec<RealmInfo>> {
             id,
         });
     }
-    let _footer_padding = read_u16_le(r)?; // consume so the stream stays aligned
+    let _footer_padding = aio::read_u16_le(r).await?; // consume so the stream stays aligned
     Ok(realms)
+}
+
+/// web_client: blokujici dvojce [`read_realm_list_async`].
+pub fn read_realm_list(r: &mut impl Read) -> Result<Vec<RealmInfo>> {
+    futures_lite::future::block_on(read_realm_list_async(&mut Blocking(r)))
 }
 
 #[cfg(test)]

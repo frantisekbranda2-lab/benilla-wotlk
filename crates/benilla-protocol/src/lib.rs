@@ -5,6 +5,8 @@ pub mod auth;
 pub mod events;
 pub mod guid;
 pub mod messages;
+/// web_client: spojeni pod protokolem, TCP na Windows a WebSocket v prohlizeci.
+pub mod transport;
 /// Warden's exchange, fed where the session reads ([`world`]).
 pub use benilla_warden as warden;
 pub mod wire;
@@ -28,10 +30,10 @@ pub use world::{
     WorldReader, WorldSession, WorldWriter, WORLD_PORT,
 };
 
-use std::net::TcpStream;
-
 use anyhow::{anyhow, Context, Result};
 use benilla_srp::{NormalizedString, PublicKey, SrpClientChallenge, SESSION_KEY_LENGTH};
+
+use crate::transport::Conn;
 
 /// The port a stock vmangos `realmd` listens on.
 pub const AUTH_PORT: u16 = 3724;
@@ -76,8 +78,12 @@ impl std::error::Error for DialFailure {}
 
 /// Resolves, then tries every resolved address in turn: `localhost` gives `::1` first, and a
 /// server may bind only IPv4.
-fn dial(host: &str, port: u16) -> Result<TcpStream> {
-    use std::net::ToSocketAddrs;
+///
+/// web_client: `async` nad [`Conn`]. Na Windows je hotove hned (blokujici `connect`), v prohlizeci
+/// ceka na otevreni WebSocketu ([`dial_web`]).
+#[cfg(not(target_arch = "wasm32"))]
+async fn dial(host: &str, port: u16) -> Result<Conn> {
+    use std::net::{TcpStream, ToSocketAddrs};
     let address = format!("{host}:{port}");
     let addrs: Vec<std::net::SocketAddr> = match (host, port).to_socket_addrs() {
         Ok(addrs) => addrs.collect(),
@@ -95,13 +101,46 @@ fn dial(host: &str, port: u16) -> Result<TcpStream> {
             unresolved: true,
         }));
     }
-    TcpStream::connect(&addrs[..]).map_err(|e| {
+    TcpStream::connect(&addrs[..])
+        .map(Conn::from_stream)
+        .map_err(|e| {
+            anyhow::Error::new(DialFailure {
+                address,
+                unresolved: false,
+            })
+            .context(format!("connecting: {e}"))
+        })
+}
+
+/// web_client: stranka zadne jmeno neprelada a sama se nikam nepripoji. Otevre WebSocket
+/// `/ws/{port}` na serveru stranky a ten vytoci skutecny server; `host` jde jen do jeho zaznamu.
+/// Neuspech proto muze byt jen "nikdo neodpovedel".
+#[cfg(target_arch = "wasm32")]
+async fn dial(host: &str, port: u16) -> Result<Conn> {
+    Conn::connect(host, port).await.map_err(|e| {
         anyhow::Error::new(DialFailure {
-            address,
+            address: format!("{host}:{port}"),
             unresolved: false,
         })
         .context(format!("connecting: {e}"))
     })
+}
+
+/// web_client: vytoci herni server na adrese ze seznamu realmu (`host:port`).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn dial_world(address: &str) -> Result<Conn> {
+    std::net::TcpStream::connect(address)
+        .map(Conn::from_stream)
+        .context("connecting to world server")
+}
+
+/// web_client: v prohlizeci rozhoduje jen port adresy, viz [`dial`].
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn dial_world(address: &str) -> Result<Conn> {
+    let (host, port) = host_port(address, WORLD_PORT);
+    Conn::connect(host, port)
+        .await
+        .context("connecting to world server")
 }
 
 /// A realm from realmd's realm list, with every field the wire carries.
@@ -133,21 +172,26 @@ pub struct Logon {
     pub session_key: [u8; SESSION_KEY_LENGTH],
     pub realms: Vec<RealmInfo>,
     /// `None` once a refresh has failed; the held list is then final.
-    stream: Option<TcpStream>,
+    stream: Option<Conn>,
 }
 
 impl Logon {
     /// The reference's `RequestRealmList`: re-reads the list, keeping the old one and dropping
     /// the socket on failure (realmd closes idle sockets); `timeout` bounds a silent server.
-    pub fn refresh_realms(&mut self, timeout: std::time::Duration) -> bool {
+    ///
+    /// web_client: `async`, v prohlizeci se na odpoved realmd ceka ve smycce udalosti.
+    pub async fn refresh_realms_async(&mut self, timeout: std::time::Duration) -> bool {
         let Some(stream) = self.stream.as_mut() else {
             return false;
         };
-        let refreshed = (|| -> Result<Vec<RealmInfo>> {
+        let refreshed: Result<Vec<RealmInfo>> = async {
             stream.set_read_timeout(Some(timeout))?;
             auth::write_realm_list_request(stream).context("requesting realm list")?;
-            auth::read_realm_list(stream).context("reading realm list")
-        })();
+            auth::read_realm_list_async(stream)
+                .await
+                .context("reading realm list")
+        }
+        .await;
         match refreshed {
             Ok(realms) => {
                 self.realms = realms;
@@ -158,6 +202,12 @@ impl Logon {
                 false
             }
         }
+    }
+
+    /// web_client: blokujici dvojce [`Self::refresh_realms_async`], pro nastroje a zkousky.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn refresh_realms(&mut self, timeout: std::time::Duration) -> bool {
+        futures_lite::future::block_on(self.refresh_realms_async(timeout))
     }
 
     /// Whether the realmd socket is still up, so [`Self::refresh_realms`] can do anything.
@@ -172,12 +222,28 @@ impl Logon {
 }
 
 /// The full SRP6 logon against a `realmd`, then the realm list.
+///
+/// web_client: blokujici, pro nastroje, sondy a zkousky; klient vola [`logon_locale_async`].
+#[cfg(not(target_arch = "wasm32"))]
 pub fn logon(host: &str, username: &str, password: &str) -> Result<Logon> {
     logon_locale(host, username, password, u32::from_be_bytes(*b"enUS"))
 }
 
 /// [`logon`] for a client running another locale, its four letters packed big-endian.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn logon_locale(host: &str, username: &str, password: &str, locale: u32) -> Result<Logon> {
+    futures_lite::future::block_on(logon_locale_async(host, username, password, locale))
+}
+
+/// web_client: [`logon_locale`] jako budoucnost. Na Windows ji sitove vlakno dotahne pres
+/// `block_on` (kazde cekani je blokujici cteni ze socketu jako driv), v prohlizeci bezi jako uloha
+/// ve smycce udalosti.
+pub async fn logon_locale_async(
+    host: &str,
+    username: &str,
+    password: &str,
+    locale: u32,
+) -> Result<Logon> {
     let (host, port) = host_port(host, AUTH_PORT);
 
     let username_n =
@@ -191,15 +257,16 @@ pub fn logon_locale(host: &str, username: &str, password: &str, locale: u32) -> 
     let (mut stream, reply, server_public_key) = {
         let mut dialed = None;
         for _ in 0..MAX_CHALLENGE_DIALS {
-            let mut stream = dial(host, port)?;
+            let mut stream = dial(host, port).await?;
             auth::write_logon_challenge(&mut stream, &username.to_uppercase(), locale)
                 .context("sending logon challenge")?;
-            let Some(reply) =
-                auth::read_challenge_reply(&mut stream).context("reading logon challenge reply")?
+            let Some(reply) = auth::read_challenge_reply_async(&mut stream)
+                .await
+                .context("reading logon challenge reply")?
             else {
                 // `SUCCESS_SURVEY` on the challenge authenticates with no SRP exchange; the
                 // reference's success arm copies no key.
-                return finish_logon(stream, [0u8; SESSION_KEY_LENGTH]);
+                return finish_logon(stream, [0u8; SESSION_KEY_LENGTH]).await;
             };
             let server_public_key = PublicKey::from_le_bytes(reply.server_public_key)
                 .map_err(|e| anyhow!("invalid server public key: {e}"))?;
@@ -230,23 +297,27 @@ pub fn logon_locale(host: &str, username: &str, password: &str, locale: u32) -> 
     )
     .context("sending logon proof")?;
 
-    let session_key =
-        match auth::read_proof_reply(&mut stream).context("reading logon proof reply")? {
-            Some(server_proof) => *challenge
-                .verify_server_proof(server_proof)
-                .map_err(|e| anyhow!("server proof mismatch (wrong password?): {e}"))?
-                .session_key(),
-            // `SUCCESS_SURVEY` on the proof authenticates with no `M2` to check; the key is the one
-            // this exchange derived.
-            None => challenge.into_unverified_session_key(),
-        };
-    finish_logon(stream, session_key)
+    let session_key = match auth::read_proof_reply_async(&mut stream)
+        .await
+        .context("reading logon proof reply")?
+    {
+        Some(server_proof) => *challenge
+            .verify_server_proof(server_proof)
+            .map_err(|e| anyhow!("server proof mismatch (wrong password?): {e}"))?
+            .session_key(),
+        // `SUCCESS_SURVEY` on the proof authenticates with no `M2` to check; the key is the one
+        // this exchange derived.
+        None => challenge.into_unverified_session_key(),
+    };
+    finish_logon(stream, session_key).await
 }
 
 /// An authenticated logon's tail: the realm list over the same socket.
-fn finish_logon(mut stream: TcpStream, session_key: [u8; SESSION_KEY_LENGTH]) -> Result<Logon> {
+async fn finish_logon(mut stream: Conn, session_key: [u8; SESSION_KEY_LENGTH]) -> Result<Logon> {
     auth::write_realm_list_request(&mut stream).context("requesting realm list")?;
-    let realms = auth::read_realm_list(&mut stream).context("reading realm list")?;
+    let realms = auth::read_realm_list_async(&mut stream)
+        .await
+        .context("reading realm list")?;
 
     Ok(Logon {
         session_key,

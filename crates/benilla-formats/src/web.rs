@@ -7,6 +7,9 @@
 //! [`encode_name`] is plain string math with no browser dependency, so it is exercised natively
 //! (`tests/web_names.rs`); [`data_base`], [`fetch_sync`], and [`exists_sync`] need `web-sys` and
 //! only make sense — and only compile their bodies — on `wasm32`.
+//!
+//! web_client: [`fetch_sync`] a [`exists_sync`] se nejdriv ptaji zasoby stranky (`web/zasoba.js`),
+//! ktera drzi soubory hry v prohlizeci; server dostane jen dotazy na to, co zasoba nezna.
 
 /// Percent-encode `name` exactly like JavaScript's `encodeURIComponent`: the unreserved set is
 /// `A-Za-z0-9-_.!~*'()`; every other byte, including `\` (chain names are internally
@@ -100,7 +103,10 @@ pub fn loose_file_in(dir: &std::path::Path, name: &str) -> Option<std::path::Pat
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock, PoisonError};
     static LISTS: OnceLock<Mutex<HashMap<String, Option<Vec<String>>>>> = OnceLock::new();
-    let key = dir.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+    let key = dir
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase();
     let mut lists = LISTS
         .get_or_init(Default::default)
         .lock()
@@ -177,7 +183,52 @@ mod wasm {
         });
     }
 
-    /// A blocking `XMLHttpRequest` GET, returning the raw response bytes.
+    /// web_client: zepta se stranky na soubor `url` v jeji zasobe (`web/zasoba.js`): zavola
+    /// `window.<hook>(url)`. Zasoba drzi soubory hry v prohlizeci, aby je klient nemusel po jednom
+    /// tahat ze serveru. Stranka bez zasoby hacky nema a odpoved je vzdy `undefined`: "nevim,
+    /// zeptej se serveru".
+    fn ask_page(hook: &str, url: &str) -> JsValue {
+        use wasm_bindgen::JsCast;
+        let Some(window) = web_sys::window() else {
+            return JsValue::UNDEFINED;
+        };
+        let Ok(found) = js_sys::Reflect::get(&window, &hook.into()) else {
+            return JsValue::UNDEFINED;
+        };
+        match found.dyn_ref::<js_sys::Function>() {
+            Some(function) => function
+                .call1(&JsValue::NULL, &url.into())
+                .unwrap_or(JsValue::UNDEFINED),
+            None => JsValue::UNDEFINED,
+        }
+    }
+
+    /// A blocking `XMLHttpRequest` GET: the status and, for a 200, the raw response bytes.
+    ///
+    /// A sync XHR's `responseType` is stuck at the default `""` (text), so an `arraybuffer`
+    /// response type — the normal way to get binary out of an XHR — isn't available here. The
+    /// standard workaround, used below, is `override_mime_type("text/plain; charset=x-user-defined")`:
+    /// it forces the browser to decode the response body as one code unit (0x00-0xFF) per byte
+    /// instead of guessing UTF-8 and mangling anything non-ASCII into U+FFFD, so `response_text()`
+    /// round-trips arbitrary binary losslessly through `& 0xFF`.
+    fn get(url: &str) -> std::io::Result<(u16, Vec<u8>)> {
+        let xhr = XmlHttpRequest::new().map_err(js_err)?;
+        xhr.open_with_async("GET", url, false).map_err(js_err)?;
+        xhr.override_mime_type("text/plain; charset=x-user-defined")
+            .map_err(js_err)?;
+        xhr.send().map_err(js_err)?;
+        let status = xhr.status().map_err(js_err)?;
+        if status != 200 {
+            return Ok((status, Vec::new()));
+        }
+        let text = xhr.response_text().map_err(js_err)?.unwrap_or_default();
+        Ok((
+            status,
+            text.chars().map(|c| (c as u32 & 0xff) as u8).collect(),
+        ))
+    }
+
+    /// A blocking GET of `url`, returning the raw response bytes.
     ///
     /// Synchronous on purpose: [`crate::Chain::read`] is called from Bevy systems on the main
     /// thread today — `WorldAssets` and ~60 other call sites read the chain synchronously — and
@@ -187,34 +238,42 @@ mod wasm {
     /// (`benilla-assets`) is already `async` end to end, so it uses `fetch` instead (no such
     /// constraint there).
     ///
-    /// A sync XHR's `responseType` is stuck at the default `""` (text), so an `arraybuffer`
-    /// response type — the normal way to get binary out of an XHR — isn't available here. The
-    /// standard workaround, used below, is `override_mime_type("text/plain; charset=x-user-defined")`:
-    /// it forces the browser to decode the response body as one code unit (0x00-0xFF) per byte
-    /// instead of guessing UTF-8 and mangling anything non-ASCII into U+FFFD, so `response_text()`
-    /// round-trips arbitrary binary losslessly through `& 0xFF`.
+    /// web_client: nejdriv zasoba stranky. Co v ni je, cte se z disku prohlizece pres adresu
+    /// blobu (stejnym synchronnim dotazem, jen bez site); o cem zasoba vi, ze na serveru neni,
+    /// je `NotFound` bez dotazu. Server se pta jen na to, co zasoba nezna.
     pub fn fetch_sync(url: &str) -> std::io::Result<Vec<u8>> {
-        let xhr = XmlHttpRequest::new().map_err(js_err)?;
-        xhr.open_with_async("GET", url, false).map_err(js_err)?;
-        xhr.override_mime_type("text/plain; charset=x-user-defined")
-            .map_err(js_err)?;
-        xhr.send().map_err(js_err)?;
-        match xhr.status().map_err(js_err)? {
-            200 => {
-                let text = xhr.response_text().map_err(js_err)?.unwrap_or_default();
-                Ok(text.chars().map(|c| (c as u32 & 0xff) as u8).collect())
+        let not_found = || std::io::Error::new(std::io::ErrorKind::NotFound, url.to_string());
+        let stocked = ask_page("__benilla_zasoba", url);
+        if stocked.is_null() {
+            return Err(not_found());
+        }
+        if let Some(blob) = stocked.as_string() {
+            // Prazdny soubor nema co cist.
+            if blob.is_empty() {
+                return Ok(Vec::new());
             }
-            404 => Err(std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                url.to_string(),
-            )),
-            status => Err(std::io::Error::other(format!("{url}: HTTP {status}"))),
+            if let Ok((200, bytes)) = get(&blob) {
+                return Ok(bytes);
+            }
+            // Ulozena kopie nejde precist (uloziste prohlizece je poskozene nebo ho prohlizec
+            // uklidil): stranka ji zahodi a soubor se vezme ze serveru.
+            ask_page("__benilla_zasoba_vadny", url);
+        }
+        match get(url)? {
+            (200, bytes) => Ok(bytes),
+            (404, _) => Err(not_found()),
+            (status, _) => Err(std::io::Error::other(format!("{url}: HTTP {status}"))),
         }
     }
 
     /// A blocking `HEAD` request: does the web host have this name? No body to decode, so no mime
     /// override is needed — just the status line.
+    ///
+    /// web_client: co vi zasoba stranky, na to se server nepta.
     pub fn exists_sync(url: &str) -> bool {
+        if let Some(known) = ask_page("__benilla_zasoba_ma", url).as_bool() {
+            return known;
+        }
         let Ok(xhr) = XmlHttpRequest::new() else {
             return false;
         };

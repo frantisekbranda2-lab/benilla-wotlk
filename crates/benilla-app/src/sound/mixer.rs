@@ -26,7 +26,12 @@ use kira::{AudioManager, AudioManagerSettings, Decibels, Mix, Tween};
 
 use super::limiter;
 use super::meter::{self, LevelReading, MixLevel};
-use super::output::{self, Event, OutputBackend, OutputSettings, Window};
+// web_client: v prohlizeci je vystup `output::web` (Web Audio) se stejnym rozhranim.
+#[cfg(not(target_arch = "wasm32"))]
+use super::output::OutputBackend;
+#[cfg(target_arch = "wasm32")]
+use super::output::WebOutput as OutputBackend;
+use super::output::{self, Event, OutputSettings, Window};
 
 /// The output backend's per-window meters, re-exported for the report in `sound::poll_mix_health`.
 pub(super) type OutputWindow = Window;
@@ -167,11 +172,6 @@ pub(crate) struct Mixer {
 impl Mixer {
     /// Open `device` (`None` is the system default); without one the caller runs silent.
     pub(crate) fn new(probe_dir: Option<&Path>, device: Option<String>) -> Result<Self> {
-        // web_client: vlastni vystupni vrstva potrebuje vlakna, ktera v prohlizeci nejsou. Nez
-        // prijde vystup pres Web Audio (faze 2), bezi klient v prohlizeci bez zvuku.
-        if cfg!(target_arch = "wasm32") {
-            anyhow::bail!("zvuk v prohlizeci zatim neni");
-        }
         // The tap's WAV header and the limiter's delay line are sized at build time.
         let sample_rate = output::probe_sample_rate();
         let backend_settings = OutputSettings {

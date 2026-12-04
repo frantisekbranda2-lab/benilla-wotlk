@@ -50,3 +50,4 @@ __pycache__/
 # web_client: nastroje pro preklad do WebAssembly (wasi-sdk, binaryen) a hotova stranka.
 /tools/
 /web/dist/
+/web/dist-hraci/

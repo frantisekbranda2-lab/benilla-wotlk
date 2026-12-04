@@ -3,7 +3,7 @@ name = "benilla-web-host"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Mistni server pro klienta v prohlizeci: vydava stranku s wasm, herni data z retezce MPQ (/data), soubory Hero Defense (/hd) a preposila /ws/{port} na prihlasovaci a herni server. Jen pro zkousky na tomto pocitaci. Podle wenilla-host."
+description = "Server stranky pro klienta v prohlizeci: vydava stranku s wasm, herni data z retezce MPQ (/data), soubory Hero Defense (/hd) a preposila /ws/{port} na prihlasovaci a herni server. Bez prepinacu jen pro tento pocitac; pro kamarady s prihlasenim hernim uctem a HTTPS (--auth --tls). Podle wenilla-host."
 
 [lints]
 workspace = true
@@ -15,15 +15,32 @@ anyhow.workspace = true
 clap.workspace = true
 benilla-formats = { path = "../benilla-formats", default-features = false }
 axum = { version = "0.8", features = ["ws"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "fs"] }
 # Rozdeli WebSocket na cteci a zapisovaci polovinu, proxy potrebuje oba smery naraz.
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 tower-http = { version = "0.6", features = ["fs", "compression-br", "compression-gzip", "set-header"] }
 tower = "0.5"
 percent-encoding = "2.3"
 serde_json = "1"
+# Prihlaseni pro kamarady: jmeno a heslo se overi skutecnym prihlasenim SRP6 u prihlasovaciho
+# serveru hry (`benilla_protocol::logon`), takze server stranky zadna hesla ani databazi nezna.
+benilla-protocol = { path = "../benilla-protocol" }
+# HTTPS: WebGPU bezi mimo localhost jen v zabezpecenem kontextu. Sifrovani pres `ring` (bez
+# `aws-lc-rs`, ktere na Windows chce NASM a CMake); certifikat si server vystavi sam (`rcgen`).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
+# Nahodne klice sezeni a otisk certifikatu.
+ring = "0.17"
+# Platnost certifikatu (typ data, ktery chce `rcgen`) a mistni cas ve vypisu na konzoli.
+time = { version = "0.3", features = ["local-offset"] }
+
+[dev-dependencies]
+# `oneshot` pro zkousky smerovace bez site.
+tower = { version = "0.5", features = ["util"] }
+# Zkouska proudu zasoby ho rozbali stejne jako prohlizec.
+flate2 = "1"
 
 [[bin]]
 name = "benilla-web-host"
 path = "src/main.rs"
-test = false

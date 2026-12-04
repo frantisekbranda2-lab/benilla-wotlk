@@ -553,6 +553,7 @@ pub const CMSG_CANCEL_AUTO_REPEAT_SPELL: u16 = 0x026D; // 621
 // Keepalive: the 1.12 client pings every 30 s with `u32 sequence`, `u32 lastRtt`, and the pong
 // echoes the sequence. vmangos kicks after more than 2 pings under 27 s apart.
 pub const CMSG_PING: u16 = 0x01DC; // 476
+pub const CMSG_KEEP_ALIVE: u16 = 0x0407; // 1031
 pub const SMSG_PONG: u16 = 0x01DD; // 477
 
 // Speed changes to a unit's controller: `[packed guid][u32 counter][f32 yd/s]`. The client must

@@ -75,6 +75,15 @@ impl Plugin for NetPlugin {
         if !self.connect {
             app.insert_resource(NetOffline);
         }
+        // web_client: zapisova polovina na strance. Az na konci snimku, po vsech systemech, ktere
+        // prikazy vydavaji, aby odesly jeste v tomtez snimku.
+        #[cfg(target_arch = "wasm32")]
+        if let Some(writer) = handles.web_writer {
+            let writer = std::sync::Arc::new(std::sync::Mutex::new(writer));
+            web_keepalive(writer.clone(), handles.ping.clone());
+            app.insert_resource(WebWriterRes(writer))
+                .add_systems(Last, web_writer_pump);
+        }
         // In the net stage: the lighting resolve runs after it and reads this frame's clock.
         app.add_systems(
             Update,
@@ -440,6 +449,68 @@ pub(crate) fn enter_world_at_create(world: &mut World, guid: u64) {
     if let Some(me) = me.filter(|_| stepped) {
         crate::ui_pet::possess::world_entry_at_create(world, me);
     }
+}
+
+/// web_client: zapisova polovina site na strance ([`io::WebWriter`]), kterou na Windows drzi
+/// vlakno `wow-net-write`. Sdili ji snimek ([`web_writer_pump`]) a casovac ([`web_keepalive`]).
+#[cfg(target_arch = "wasm32")]
+#[derive(Resource)]
+struct WebWriterRes(std::sync::Arc<std::sync::Mutex<io::WebWriter>>);
+
+/// web_client: jednou za snimek vymeny zapisovace, ping a prikazy hry na drat.
+#[cfg(target_arch = "wasm32")]
+fn web_writer_pump(writer: Res<WebWriterRes>, ping: Res<PingShared>) {
+    use benilla_assets::LockRecover;
+    writer.0.lock_recover().pump(&ping.0);
+}
+
+/// web_client: jak casto zapisovou polovinu odbavi hodiny stranky ([`web_keepalive`]).
+#[cfg(target_arch = "wasm32")]
+const WEB_KEEPALIVE_MS: u32 = 1000;
+
+/// web_client: hodiny pro [`web_keepalive`], funkce JavaScriptu `(tick, ms)`. Tik jde z vlakna
+/// Worker: casovace skryte stranky prohlizec zpomaluje (Chrome po peti minutach az na jednou za
+/// minutu), casovace workeru ne. Kdyz worker zalozit nejde, zustane casovac stranky.
+#[cfg(target_arch = "wasm32")]
+const WEB_KEEPALIVE_CLOCK_JS: &str = "
+    const timer = () => { setInterval(() => tick(), ms); return 'page timer'; };
+    try {
+        const src = 'setInterval(() => postMessage(0), ' + ms + ');';
+        const worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+        worker.onmessage = () => tick();
+        worker.onerror = () => { worker.terminate(); timer(); };
+        globalThis.__benilla_keepalive = worker;
+        return 'worker';
+    } catch (e) {
+        return timer();
+    }";
+
+/// web_client: skryta nebo zakryta zalozka nedostava snimky, takze [`web_writer_pump`] stoji.
+/// Herni server pritom spojeni hrace po minute bez paketu zavre (`SocketTimeOutTimeActive`) a ping
+/// se mu do toho nepocita. Zapisovou polovinu proto odbavuji i hodiny stranky, ktere jdou i bez
+/// snimku ([`io::WebWriter::idle_tick`]). Zamek je jen kvuli sdileni: stranka ma jedno vlakno a
+/// tik hodin se do snimku nevklini.
+#[cfg(target_arch = "wasm32")]
+fn web_keepalive(
+    writer: std::sync::Arc<std::sync::Mutex<io::WebWriter>>,
+    ping: std::sync::Arc<std::sync::Mutex<io::PingClock>>,
+) {
+    use benilla_assets::LockRecover;
+    use wasm_bindgen::JsValue;
+    use wasm_bindgen::closure::Closure;
+    let tick = Closure::<dyn FnMut()>::new(move || {
+        writer.lock_recover().idle_tick(&ping);
+    });
+    let start = js_sys::Function::new_with_args("tick, ms", WEB_KEEPALIVE_CLOCK_JS);
+    match start.call2(&JsValue::NULL, tick.as_ref(), &JsValue::from(WEB_KEEPALIVE_MS)) {
+        Ok(kind) => info!(
+            "net: keep-alive clock: {}",
+            kind.as_string().unwrap_or_default()
+        ),
+        Err(e) => warn!("net: keep-alive clock did not start: {e:?}"),
+    }
+    // Zije po celou dobu stranky.
+    tick.forget();
 }
 
 /// The outbound command channel.

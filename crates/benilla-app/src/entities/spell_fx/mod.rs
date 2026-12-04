@@ -71,25 +71,104 @@ pub(crate) struct FxTintAnims(
     >,
 );
 
+/// How one tint clone's sampled colour reaches the shader.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum FxTintLane {
+    /// Through its own row of the mat-anim table, a delta from the tint the clone was built with
+    /// (`seed`). The material is written once, when the row is taken.
+    Table { slot: u16, seed: [f32; 3] },
+    /// By writing the material: its light buffer carries no mat-anim table (a studio or booth
+    /// buffer), or the table is full.
+    Material,
+}
+
 /// Re-sample every live clone's tint on its instance clock. Not capture-gated: `fxview` ages an
 /// effect inside a capture, and no golden scenario spawns one.
+///
+/// A clone bound to a buffer that carries the mat-anim table animates through a row of it, as the
+/// UV lane does, so no material changes per frame: the render world prepares every Modified
+/// material again, a bind group and a buffer each, and a busy fight held hundreds of such clones.
 pub(crate) fn tick_fx_tint(
     time: Res<Time>,
     mut reg: ResMut<FxTintAnims>,
     mut materials: ResMut<Assets<WowModelMaterial>>,
+    mut table: ResMut<benilla_world::mat_anim_table::MatAnimTable>,
+    shared: Option<Res<benilla_world::lighting::SharedLightBuffer>>,
+    mirrors: Option<Res<benilla_world::mat_anim_table::MatAnimMirrors>>,
+    mut lanes: Local<HashMap<bevy::asset::AssetId<WowModelMaterial>, FxTintLane>>,
 ) {
-    if reg.0.is_empty() {
+    if reg.0.is_empty() && lanes.is_empty() {
         return;
     }
+    // The buffers the table is uploaded to; a clone bound to any other would read zero rows.
+    let carriers: Vec<_> = shared
+        .iter()
+        .map(|s| s.0.id())
+        .chain(mirrors.iter().flat_map(|m| m.0.values().map(|b| b.id())))
+        .collect();
     let now = time.elapsed_secs();
     reg.0.retain(|id, (anim, origin)| {
-        let Some(mat) = materials.get_mut(*id) else {
-            return false; // the instance despawned, and its clone with it
+        let Some((have, light)) = materials
+            .get(*id)
+            .map(|m| (m.extension.tint, m.extension.light_buf.id()))
+        else {
+            // The instance despawned, and its clone with it.
+            if let Some(FxTintLane::Table { slot, .. }) = lanes.remove(id) {
+                table.free(slot);
+            }
+            return false;
         };
-        let rgb = anim.sample(now - *origin);
-        mat.extension.tint = Vec4::new(rgb[0], rgb[1], rgb[2], 1.0);
+        let lane = *lanes.entry(*id).or_insert_with(|| {
+            if !carriers.contains(&light) {
+                return FxTintLane::Material;
+            }
+            let Some(slot) = table.alloc() else {
+                bevy::log::warn_once!("mat-anim table full — an effect tint is written in place");
+                return FxTintLane::Material;
+            };
+            match materials.get_mut(*id) {
+                Some(mat) => {
+                    mat.extension.anim_slots.y = f32::from(slot);
+                    FxTintLane::Table {
+                        slot,
+                        seed: [have.x, have.y, have.z],
+                    }
+                }
+                None => {
+                    table.free(slot);
+                    FxTintLane::Material
+                }
+            }
+        });
+        // Quantized at the display's 1/255 step, as the shared tint lane is: an unchanged row is
+        // not uploaded, an unchanged material not prepared again.
+        let rgb = benilla_assets::quant255(anim.sample(now - *origin));
+        match lane {
+            FxTintLane::Table { slot, seed } => table.set(
+                slot,
+                [rgb[0] - seed[0], rgb[1] - seed[1], rgb[2] - seed[2], 0.0],
+            ),
+            FxTintLane::Material => {
+                let want = Vec4::new(rgb[0], rgb[1], rgb[2], 1.0);
+                if have != want {
+                    if let Some(mat) = materials.get_mut(*id) {
+                        mat.extension.tint = want;
+                    }
+                }
+            }
+        }
         true
     });
+    // An entry dropped anywhere but above would leave its row taken.
+    if lanes.len() != reg.0.len() {
+        lanes.retain(|id, lane| {
+            let live = reg.0.contains_key(id);
+            if let (false, FxTintLane::Table { slot, .. }) = (live, *lane) {
+                table.free(slot);
+            }
+            live
+        });
+    }
 }
 
 /// The material store and the per-instance animation registries a part's clone joins.
@@ -2052,5 +2131,197 @@ mod tests {
             app.world().get_entity(plant).is_err(),
             "and runs out on its own clock"
         );
+    }
+
+    /// A light buffer on a stub GPU device.
+    fn light_buffer() -> bevy::render::render_resource::Buffer {
+        let (device, _queue) = wgpu::Device::noop(&wgpu::DeviceDescriptor::default());
+        bevy::render::renderer::RenderDevice::from(device).create_buffer(
+            &bevy::render::render_resource::BufferDescriptor {
+                label: None,
+                size: 64,
+                usage: bevy::render::render_resource::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            },
+        )
+    }
+
+    /// Red at 0 s to blue at 10 s, linear.
+    fn red_to_blue() -> std::sync::Arc<benilla_formats::RgbAnim> {
+        std::sync::Arc::new(benilla_formats::RgbAnim {
+            period: 10.0,
+            step: false,
+            wrap: false,
+            gseq: false,
+            keys: vec![(0.0, [1.0, 0.0, 0.0]), (10.0, [0.0, 0.0, 1.0])],
+        })
+    }
+
+    /// An app ticking effect tints a quarter second a frame, its world lit through `world_light`,
+    /// and one tint clone bound to `bound`, attached at time 0.
+    fn tinting(
+        world_light: &bevy::render::render_resource::Buffer,
+        bound: &bevy::render::render_resource::Buffer,
+    ) -> (App, Handle<WowModelMaterial>) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<WowModelMaterial>()
+            .init_resource::<FxTintAnims>()
+            .init_resource::<benilla_world::mat_anim_table::MatAnimTable>()
+            .insert_resource(benilla_world::lighting::SharedLightBuffer(
+                world_light.clone(),
+            ))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(250),
+            ))
+            .add_systems(Update, tick_fx_tint);
+        let anim = red_to_blue();
+        let seed = anim.sample(0.0);
+        let handle = app
+            .world_mut()
+            .resource_mut::<Assets<WowModelMaterial>>()
+            .add(WowModelMaterial {
+                base: StandardMaterial::default(),
+                extension: benilla_assets::materials::WowModelExt {
+                    clutter_fade: Vec4::ZERO,
+                    model_flags: Vec4::ZERO,
+                    sun_scale: Vec4::ZERO,
+                    tint: Vec4::new(seed[0], seed[1], seed[2], 1.0),
+                    sidn: Vec4::ZERO,
+                    anim_slots: Vec4::ZERO,
+                    wmo_unified: Vec4::ZERO,
+                    combiner: Vec4::ZERO,
+                    stage1: Vec4::ZERO,
+                    texture2: None,
+                    light_buf: bound.clone(),
+                },
+            });
+        app.world_mut()
+            .resource_mut::<FxTintAnims>()
+            .0
+            .insert(handle.id(), (anim, 0.0));
+        (app, handle)
+    }
+
+    /// How many times the store reported `id` Modified since `cursor` last read.
+    fn modified(
+        app: &App,
+        cursor: &mut bevy::ecs::message::MessageCursor<AssetEvent<WowModelMaterial>>,
+        id: bevy::asset::AssetId<WowModelMaterial>,
+    ) -> usize {
+        let messages = app
+            .world()
+            .resource::<bevy::ecs::message::Messages<AssetEvent<WowModelMaterial>>>();
+        cursor
+            .read(messages)
+            .filter(|e| matches!(e, AssetEvent::Modified { id: m } if *m == id))
+            .count()
+    }
+
+    /// Run `frames` frames and count `id`'s Modified reports, read after each frame: the store's
+    /// messages live two frames.
+    fn modified_over(
+        app: &mut App,
+        cursor: &mut bevy::ecs::message::MessageCursor<AssetEvent<WowModelMaterial>>,
+        id: bevy::asset::AssetId<WowModelMaterial>,
+        frames: usize,
+    ) -> usize {
+        (0..frames)
+            .map(|_| {
+                app.update();
+                modified(app, cursor, id)
+            })
+            .sum()
+    }
+
+    fn tint_of(app: &App, handle: &Handle<WowModelMaterial>) -> (Vec4, f32) {
+        let mat = app
+            .world()
+            .resource::<Assets<WowModelMaterial>>()
+            .get(handle)
+            .expect("the clone is held");
+        (mat.extension.tint, mat.extension.anim_slots.y)
+    }
+
+    /// A clone lit by the world's light buffer takes a mat-anim row: its material is written
+    /// once, to name the row, and from then on only the row moves, by the delta from the tint the
+    /// clone was built with.
+    #[test]
+    fn a_tint_clone_on_the_world_light_animates_through_the_table() {
+        let light = light_buffer();
+        let (mut app, handle) = tinting(&light, &light);
+        let mut cursor = app
+            .world()
+            .resource::<bevy::ecs::message::Messages<AssetEvent<WowModelMaterial>>>()
+            .get_cursor();
+        assert_eq!(modified_over(&mut app, &mut cursor, handle.id(), 3), 1);
+        let (tint, slot) = tint_of(&app, &handle);
+        assert!(slot >= 1.0, "the clone names its row");
+        assert_eq!(tint, Vec4::new(1.0, 0.0, 0.0, 1.0), "its own tint stays");
+        assert_eq!(
+            modified_over(&mut app, &mut cursor, handle.id(), 8),
+            0,
+            "an animating tint leaves the material alone"
+        );
+        let now = app.world().resource::<Time>().elapsed_secs();
+        assert!(now > 2.0, "the clock ran: {now}");
+        let want = benilla_assets::quant255(red_to_blue().sample(now));
+        let row = app
+            .world()
+            .resource::<benilla_world::mat_anim_table::MatAnimTable>()
+            .row(slot as u16);
+        for i in 0..3 {
+            assert_eq!(tint[i] + row[i], want[i], "channel {i} at {now} s");
+        }
+        assert!(row[2] > 0.1, "and the row moved: {row:?}");
+    }
+
+    /// A clone lit by any other buffer would read a zero row there, so its tint is written in
+    /// place, and only when it moved a display step.
+    #[test]
+    fn a_tint_clone_on_another_light_is_written_in_place() {
+        let (mut app, handle) = tinting(&light_buffer(), &light_buffer());
+        let mut cursor = app
+            .world()
+            .resource::<bevy::ecs::message::Messages<AssetEvent<WowModelMaterial>>>()
+            .get_cursor();
+        let writes = modified_over(&mut app, &mut cursor, handle.id(), 8);
+        assert!(writes >= 6, "a moving tint is written each frame: {writes}");
+        let (tint, slot) = tint_of(&app, &handle);
+        assert_eq!(slot, 0.0, "no row is taken");
+        let now = app.world().resource::<Time>().elapsed_secs();
+        let want = benilla_assets::quant255(red_to_blue().sample(now));
+        assert_eq!(tint, Vec4::new(want[0], want[1], want[2], 1.0));
+        // A loop that has stopped moving writes nothing more.
+        app.world_mut()
+            .resource_mut::<FxTintAnims>()
+            .0
+            .get_mut(&handle.id())
+            .expect("the clone is registered")
+            .1 = -1000.0;
+        let _ = modified_over(&mut app, &mut cursor, handle.id(), 3);
+        assert_eq!(modified_over(&mut app, &mut cursor, handle.id(), 4), 0);
+    }
+
+    /// A clone that dies with its effect leaves the registry and gives its row back, zeroed.
+    #[test]
+    fn a_dead_tint_clone_gives_its_row_back() {
+        let light = light_buffer();
+        let (mut app, handle) = tinting(&light, &light);
+        for _ in 0..4 {
+            app.update();
+        }
+        let slot = tint_of(&app, &handle).1 as u16;
+        assert!(slot >= 1);
+        drop(handle);
+        for _ in 0..4 {
+            app.update();
+        }
+        assert!(app.world().resource::<FxTintAnims>().0.is_empty());
+        let mut table = app
+            .world_mut()
+            .resource_mut::<benilla_world::mat_anim_table::MatAnimTable>();
+        assert_eq!(table.row(slot), [0.0; 4]);
+        assert_eq!(table.alloc(), Some(slot), "the freed row is handed out next");
     }
 }

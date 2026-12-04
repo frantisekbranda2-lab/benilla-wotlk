@@ -118,6 +118,26 @@ pub(crate) fn config_path() -> Option<PathBuf> {
     client_root().map(|r| r.join("WTF").join("Config.wtf"))
 }
 
+/// web_client: vychozi nastaveni noveho hrace v prohlizeci. Na Windows ho pri prvnim spusteni
+/// nakopiruje `Hrat.bat` (`vychozi_Config.wtf` v balicku); tady ho dava stranka v
+/// `window.__benilla_env.hd_config` a zapise se jen tehdy, kdyz prohlizec zadny `Config.wtf`
+/// jeste nema. Vola se pred prvnim ctenim nastaveni.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn seed_web_config() {
+    let Some(path) = config_path() else {
+        return;
+    };
+    let missing = matches!(read(&path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    if !missing {
+        return;
+    }
+    if let Some(text) = crate::webenv::var("HD_CONFIG") {
+        if let Err(e) = write_atomic(&path, &text) {
+            bevy::log::warn!("config: vychozi nastaveni se nezapsalo: {e}");
+        }
+    }
+}
+
 /// `WTF\RunOnce*.wtf`, names sorted case-blind (`0x406740`): run once after `Config.wtf` at
 /// startup, deleted at exit.
 pub(crate) fn run_once_files() -> Vec<PathBuf> {

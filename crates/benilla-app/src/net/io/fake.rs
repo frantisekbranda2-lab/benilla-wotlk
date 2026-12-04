@@ -628,14 +628,15 @@ fn spawn_cycles_for(screen_asks_roster: bool) -> Cycles {
         let clock = Mutex::new(PingClock::default());
         let mut tails = Default::default();
         loop {
-            match run(
+            // web_client: sekvencer je budoucnost, vlakno ji dotahne jako `spawn_net`.
+            match futures_lite::future::block_on(run(
                 &events_tx,
                 &writer_tx,
                 &parks,
                 &thread_abandon,
                 &clock,
                 &mut tails,
-            ) {
+            )) {
                 Ok(Cycle::Exit) => return,
                 Ok(Cycle::Repark) => {}
                 Err(e) => {

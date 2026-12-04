@@ -701,6 +701,9 @@ impl Plugin for CvarPlugin {
                 Last,
                 save_config_on_request.before(crate::shutdown::OnAppExit),
             );
+        // web_client: stranka se neukoncuje, jen zavre, takze ulozeni pri ukonceni tam neprijde.
+        #[cfg(target_arch = "wasm32")]
+        app.add_systems(Last, save_config_when_changed.after(save_config_on_request));
         // The exit flush runs on the exit edge: the close button's `AppExit` is written in
         // `PostUpdate`, so an `Update` save never sees it.
         crate::shutdown::on_app_exit(app, save_config_on_exit.into_configs());
@@ -1054,6 +1057,34 @@ pub(crate) struct SaveConfig;
 fn save_config_on_request(mut asks: MessageReader<SaveConfig>, mut cvars: ResMut<Cvars>) {
     if asks.read().count() > 0 && cvars.dirty {
         write_config(&mut cvars);
+    }
+}
+
+/// web_client: jak dlouho po zmene se `Config.wtf` v prohlizeci ulozi. Kratke zdrzeni, aby tazeni
+/// posuvnikem nezapisovalo kazdy snimek.
+#[cfg(target_arch = "wasm32")]
+const WEB_SAVE_DELAY_S: f64 = 2.0;
+
+/// web_client: v prohlizeci se zmenene nastaveni uklada samo, [`WEB_SAVE_DELAY_S`] po zmene.
+/// Zavreni zalozky nic neohlasi, takze `save_config_on_exit` tam nikdy nebezi.
+#[cfg(target_arch = "wasm32")]
+fn save_config_when_changed(
+    time: Res<Time<Real>>,
+    mut since: Local<Option<f64>>,
+    mut cvars: ResMut<Cvars>,
+) {
+    if !cvars.dirty {
+        *since = None;
+        return;
+    }
+    let now = time.elapsed_secs_f64();
+    match *since {
+        None => *since = Some(now),
+        Some(start) if now - start >= WEB_SAVE_DELAY_S => {
+            write_config(&mut cvars);
+            *since = None;
+        }
+        Some(_) => {}
     }
 }
 

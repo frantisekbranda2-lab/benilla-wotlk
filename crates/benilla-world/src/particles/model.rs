@@ -181,8 +181,14 @@ pub(super) fn update_model_particles(
                     }
                     *tag = MeshTag(crate::mesh_tag::alpha_bits(rgba[3]));
                 }
-                if let Some(m) = materials.get_mut(mat) {
-                    m.extension.tint = Vec4::new(rgba[0], rgba[1], rgba[2], 1.0);
+                // Written only when it moved a display step (1/255): `get_mut` marks the
+                // material Modified, and the render world prepares it again that frame.
+                let rgb = benilla_assets::quant255([rgba[0], rgba[1], rgba[2]]);
+                let want = Vec4::new(rgb[0], rgb[1], rgb[2], 1.0);
+                if materials.get(mat).is_some_and(|m| m.extension.tint != want) {
+                    if let Some(m) = materials.get_mut(mat) {
+                        m.extension.tint = want;
+                    }
                 }
             }
         }

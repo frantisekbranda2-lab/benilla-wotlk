@@ -44,9 +44,20 @@ then never end: Metal's `nextDrawable`, whose timeout `wgpu-hal` turns off in `c
 non-Send render system (`create_surfaces` on macOS), queued for a main thread that serves nothing
 in that drop. A `WOW_LIVE_FPS` run on an M1 sat at 0% CPU after its last saved-variables line.
 
+## Patch — `src/renderer/render_device.rs`
+
+`RenderDevice` reads the device's features and limits once, in `new`, and `features()` and
+`limits()` answer from that copy; neither changes over a device's life. On native the wgpu call
+is a field read. On the WebGPU backend `Device::features()` asks the browser for every feature by
+name (`map_wgt_features`: a string into JS and a `GPUSupportedFeatures.has` call each) and
+`limits()` reads every limit through a JS getter, and Bevy asks on each material prepare
+(`StandardMaterial`'s bind-group layout entries and its bind group, for the bindless test). A Hero
+Defense stress run in Chrome prepared about 340 materials a frame and spent 15 % of its CPU in
+`map_wgt_features` (`web_client` branch, `docs/WEB_KLIENT.md`, phase 4).
+
 ## How to check
 
-`diff -ru <registry>/bevy_render-0.18.1/src third_party/bevy_render/src` shows the three patches and
+`diff -ru <registry>/bevy_render-0.18.1/src third_party/bevy_render/src` shows the four patches and
 nothing else; every other file is byte-identical to the registry crate. `benilla-app`'s `video`
 tests drive the window's latency through `gxTripleBuffer` and a `RestartGx`. The pipeline patch
 shows on a login as `pipeline warm: N rigs drained` where it used to print `TIMED OUT`.

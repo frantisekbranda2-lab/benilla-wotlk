@@ -309,6 +309,10 @@ fn launch(build: BuildId, extend: Option<Extension<'_>>) -> AppExit {
     // so a crate on top of benilla keeps them in its own and not in cargo's checkout of benilla.
     benilla_formats::set_project_folder(build.project_dir);
 
+    // web_client: vychozi nastaveni noveho hrace, nez ho kdokoli precte.
+    #[cfg(target_arch = "wasm32")]
+    local_state::seed_web_config();
+
     // A drop-in `Wow.exe` is its install's own client: it reads `<exe dir>/Data` and nothing else,
     // and refuses to start without one rather than run on some other install.
     if build.standalone {

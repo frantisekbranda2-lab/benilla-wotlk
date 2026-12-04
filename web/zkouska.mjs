@@ -6,7 +6,27 @@
 //
 // Volitelne: --chrome <cesta k chrome.exe>, --profil <slozka profilu>, --sirka 1280 --vyska 800,
 // --snimky 10,20,30 (dalsi snimky v techto sekundach, soubory out-10.png, ...),
-// --klik x,y@s (klik mysi na souradnice v sekunde s; lze opakovat), --text "abc"@s (psani).
+// --klik x,y@s (klik mysi na souradnice v sekunde s; lze opakovat), --text "abc"@s (psani),
+// --klavesa Enter@s, --js "vyraz@s" (vyhodnoti vyraz JavaScriptu na strance a vysledek zapise do
+// logu, napr. --js "JSON.stringify(window.__benilla_audio)@20"), --drz KeyW,2@s (podrzi klavesu
+// s kodem KeyW dve sekundy, treba chuze dopredu), --skryj od,do (od sekundy `od` do sekundy `do`
+// je v popredi jina zalozka, jako kdyz hrac prepne jinam: prohlizec stranku nekresli a jeji
+// casovace zpomali; Chrome se pak pousti bez prepinacu, ktere zpomaleni na pozadi vypinaji),
+// --rychlost 20 (zpomali stahovani na 20 Mbit/s, odesilani na ctvrtinu, jako u kamarada pres
+// internet; --odezva 30 k tomu prida 30 ms na kazdy dotaz HTTP),
+// --cpu 60,80 (od 60. do 80. sekundy zaznamena profil procesoru stranky, ulozi ho vedle logu jako
+// .cpuprofile a do logu vypise, ve kterych funkcich klienta cas mizi),
+// --fps 60,80 (od 60. do 80. sekundy meri casy mezi snimky stranky a do logu zapise pocet snimku
+// za sekundu, median a nejdelsi snimek; lze opakovat, useky se nesmi prekryvat),
+// --prepinac "<prepinac Chrome>" (lze opakovat; treba --prepinac "--host-resolver-rules=MAP
+// hd.test 127.0.0.1" pro jmeno, ktere vede na tento pocitac, nebo
+// --prepinac "--ignore-certificate-errors-spki-list=<otisk klice>", po kterem Chrome bere vlastni
+// certifikat serveru jako duveryhodny).
+//
+// Server pro kamarady (HTTPS s vlastnim certifikatem): Chrome nejdriv ukaze varovani. Potvrdit ho
+// jako clovek jde napsanim `thisisunsafe` (--text "thisisunsafe@2"), coz je totez jako tlacitko
+// Rozsirena nastaveni a odkaz Pokracovat na web. Prihlaseni: kliknout do pole a psat, nebo --js,
+// ktery formular vyplni a odesle.
 import { spawn } from 'node:child_process';
 import { writeFileSync, mkdirSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -41,6 +61,27 @@ const klavesy = argy('klavesa').map((t) => {
   const i = t.lastIndexOf('@');
   return { key: t.slice(0, i), s: Number(t.slice(i + 1)) };
 });
+const drzeni = argy('drz').map((t) => {
+  const i = t.lastIndexOf('@');
+  const [code, jakDlouho] = t.slice(0, i).split(',');
+  return { code, jakDlouho: Number(jakDlouho || '1'), s: Number(t.slice(i + 1)) };
+});
+const skryti = argy('skryj').map((t) => {
+  const [od, az] = t.split(',').map(Number);
+  return { od, az };
+});
+const prepinace = argy('prepinac');
+const rychlost = Number(arg('rychlost', '0'));
+const odezva = Number(arg('odezva', '0'));
+const cpu = arg('cpu', '');
+const mereniSnimku = argy('fps').map((t) => {
+  const [od, az] = t.split(',').map(Number);
+  return { od, az };
+});
+const vyrazy = argy('js').map((t) => {
+  const i = t.lastIndexOf('@');
+  return { vyraz: t.slice(0, i), s: Number(t.slice(i + 1)) };
+});
 
 mkdirSync(profil, { recursive: true });
 mkdirSync(dirname(log) || '.', { recursive: true });
@@ -58,8 +99,8 @@ const proc = spawn(chrome, [
   '--no-first-run',
   '--no-default-browser-check',
   '--autoplay-policy=no-user-gesture-required',
-  '--disable-background-timer-throttling',
-  '--disable-renderer-backgrounding',
+  ...(skryti.length ? [] : ['--disable-background-timer-throttling', '--disable-renderer-backgrounding']),
+  ...prepinace,
   'about:blank',
 ], { stdio: 'ignore' });
 
@@ -73,19 +114,20 @@ const ukonci = async (kod) => {
   process.exit(kod);
 };
 
-async function strankaWs() {
+async function strankaCil() {
   for (let i = 0; i < 100; i++) {
     try {
       const seznam = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
       const str = seznam.find((t) => t.type === 'page');
-      if (str) return str.webSocketDebuggerUrl;
+      if (str) return str;
     } catch {}
     await cekej(100);
   }
   throw new Error('Chrome nenabehl');
 }
 
-const ws = new WebSocket(await strankaWs());
+const cil = await strankaCil();
+const ws = new WebSocket(cil.webSocketDebuggerUrl);
 await new Promise((ok, chyba) => { ws.onopen = ok; ws.onerror = chyba; });
 let id = 0;
 const cekajici = new Map();
@@ -101,6 +143,8 @@ const hodnota = (a) => {
   return a.description || a.unserializableValue || a.type;
 };
 const pocty = { dotazu: 0, chyb: 0, bajtu: 0 };
+// Odpovedi podle dotazu, at jde na konci rict, co po siti vazilo nejvic.
+const odpovedi = new Map();
 ws.onmessage = (e) => {
   const m = JSON.parse(e.data);
   if (m.id) {
@@ -125,12 +169,15 @@ ws.onmessage = (e) => {
     zapis(`${cas()} [sit] selhalo ${p.requestId}: ${p.errorText}`);
   } else if (m.method === 'Network.responseReceived') {
     pocty.dotazu += 1;
+    odpovedi.set(p.requestId, { url: p.response.url, stav: p.response.status, zMezipameti: Boolean(p.response.fromDiskCache) });
     if (p.response.status >= 400) {
       pocty.chyb += 1;
       zapis(`${cas()} [sit] ${p.response.status} ${decodeURIComponent(p.response.url)}`);
     }
   } else if (m.method === 'Network.loadingFinished') {
     pocty.bajtu += p.encodedDataLength || 0;
+    const o = odpovedi.get(p.requestId);
+    if (o) o.bajtu = p.encodedDataLength || 0;
   } else if (m.method === 'Inspector.targetCrashed') {
     zapis(`${cas()} [PAD] stranka spadla`);
   }
@@ -139,8 +186,21 @@ ws.onmessage = (e) => {
 await posli('Runtime.enable');
 await posli('Log.enable');
 await posli('Network.enable');
+if (rychlost > 0 || odezva > 0) {
+  const bajtu = rychlost > 0 ? (rychlost * 1e6) / 8 : -1;
+  await posli('Network.emulateNetworkConditions', {
+    offline: false,
+    latency: odezva,
+    downloadThroughput: bajtu,
+    uploadThroughput: bajtu > 0 ? bajtu / 4 : -1,
+  });
+  zapis(`${cas()} [zkouska] sit zpomalena: ${rychlost || 'bez omezeni'} Mbit/s, odezva ${odezva} ms`);
+}
 await posli('Page.enable');
 await posli('Emulation.setDeviceMetricsOverride', { width: sirka, height: vyska, deviceScaleFactor: 1, mobile: false });
+// Okno bez obrazovky nema fokus, a klavesy by pak nedosly ke hre, dokud by ho stranka nedostala
+// nahodou (klikem nebo snimkem). Takhle se stranka chova jako okno v popredi.
+try { await posli('Emulation.setFocusEmulationEnabled', { enabled: true }); } catch {}
 await posli('Page.navigate', { url });
 
 const uloz = async (soubor) => {
@@ -178,6 +238,125 @@ const udalosti = [
     await posli('Input.dispatchKeyEvent', { type: 'keyUp', ...zaklad });
     zapis(`${cas()} [zkouska] klavesa ${k.key}`);
   } })),
+  ...drzeni.map((d) => ({ s: d.s, f: async () => {
+    // `code` je fyzicka klavesa (KeyW, Space, ...); pismeno z ni plyne pro `key` a kod Windows.
+    const pismeno = /^Key[A-Z]$/.test(d.code) ? d.code.slice(3).toLowerCase() : d.code;
+    const vk = /^Key[A-Z]$/.test(d.code) ? d.code.charCodeAt(3) : ({ Space: 32 }[d.code] || 0);
+    const zaklad = { key: pismeno, code: d.code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+    await posli('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...zaklad });
+    await cekej(d.jakDlouho * 1000);
+    await posli('Input.dispatchKeyEvent', { type: 'keyUp', ...zaklad });
+    zapis(`${cas()} [zkouska] drzeni ${d.code} ${d.jakDlouho} s`);
+  } })),
+  ...skryti.flatMap((k) => {
+    // Nova zalozka jde do popredi a nase stranka je skryta; `activate` ji vrati.
+    let jina = null;
+    const viditelnost = async () => {
+      const r = await posli('Runtime.evaluate', { expression: 'document.visibilityState', returnByValue: true });
+      return hodnota(r.result);
+    };
+    return [
+      { s: k.od, f: async () => {
+        jina = (await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json()).id;
+        await cekej(300);
+        zapis(`${cas()} [zkouska] stranka skryta (${await viditelnost()})`);
+      } },
+      { s: k.az, f: async () => {
+        await fetch(`http://127.0.0.1:${port}/json/activate/${cil.id}`);
+        if (jina) await fetch(`http://127.0.0.1:${port}/json/close/${jina}`);
+        await cekej(300);
+        zapis(`${cas()} [zkouska] stranka zpet (${await viditelnost()})`);
+      } },
+    ];
+  }),
+  ...mereniSnimku.flatMap((m) => {
+    // Casy mezi snimky stranky (requestAnimationFrame) mezi dvema casy. Sber bezi na strance
+    // porad, usek si na zacatku jen vyprazdni zasobnik a na konci ho precte.
+    const start = `(() => {
+      if (!window.__zkouska_snimky) {
+        const d = window.__zkouska_snimky = [];
+        let posledni = performance.now();
+        const f = (t) => { d.push(t - posledni); posledni = t; requestAnimationFrame(f); };
+        requestAnimationFrame(f);
+      }
+      window.__zkouska_snimky.length = 0;
+      return 'ok';
+    })()`;
+    const cti = `(() => {
+      const d = (window.__zkouska_snimky || []).splice(0);
+      if (!d.length) return '';
+      const ms = d.reduce((a, b) => a + b, 0);
+      d.sort((a, b) => a - b);
+      const q = (p) => d[Math.floor(p * (d.length - 1))];
+      return JSON.stringify({ snimku: d.length, ms, p50: q(0.5), p95: q(0.95), p99: q(0.99), max: d[d.length - 1] });
+    })()`;
+    return [
+      { s: m.od, f: async () => {
+        await posli('Runtime.evaluate', { expression: start, returnByValue: true });
+      } },
+      { s: m.az, f: async () => {
+        const r = await posli('Runtime.evaluate', { expression: cti, returnByValue: true });
+        const v = r.exceptionDetails ? '' : hodnota(r.result);
+        if (!v || v[0] !== '{') {
+          zapis(`${cas()} [zkouska] snimky ${m.od}-${m.az} s: zadne (stranka nekreslila)`);
+          return;
+        }
+        const s = JSON.parse(v);
+        zapis(`${cas()} [zkouska] snimky ${m.od}-${m.az} s: ${(1000 * s.snimku / s.ms).toFixed(1)} za sekundu, `
+          + `median ${s.p50.toFixed(1)} ms, 95 % do ${s.p95.toFixed(1)} ms, 99 % do ${s.p99.toFixed(1)} ms, `
+          + `nejdelsi ${s.max.toFixed(0)} ms (${s.snimku} snimku)`);
+      } },
+    ];
+  }),
+  ...(cpu ? (() => {
+    // Profil procesoru stranky mezi dvema casy: kam jde cas hlavniho vlakna (wasm i JavaScript).
+    const [od, az] = cpu.split(',').map(Number);
+    return [
+      { s: od, f: async () => {
+        await posli('Profiler.enable');
+        await posli('Profiler.setSamplingInterval', { interval: 500 });
+        await posli('Profiler.start');
+        zapis(`${cas()} [zkouska] profil procesoru bezi`);
+      } },
+      { s: az, f: async () => {
+        const { profile } = await posli('Profiler.stop');
+        const soubor = log.replace(/\.log$/i, '') + '.cpuprofile';
+        writeFileSync(soubor, JSON.stringify(profile));
+        zapis(`${cas()} [zkouska] profil procesoru ulozen: ${soubor} (otevre ho zalozka Performance v nastrojich Chrome)`);
+        // Souhrn: cas primo ve funkci (vlastni) a cas ve funkci i v tom, co vola (celkem).
+        const uzly = new Map(profile.nodes.map((n) => [n.id, n]));
+        const rodic = new Map();
+        for (const n of profile.nodes) for (const d of n.children || []) rodic.set(d, n.id);
+        const vlastniUzlu = new Map();
+        profile.samples.forEach((id, i) => vlastniUzlu.set(id, (vlastniUzlu.get(id) || 0) + (profile.timeDeltas[i] || 0)));
+        const jmeno = (n) => n.callFrame.functionName || '(bez jmena)';
+        const vlastni = new Map();
+        const celkem = new Map();
+        let vse = 0;
+        for (const [id, us] of vlastniUzlu) {
+          vse += us;
+          const n = uzly.get(id);
+          vlastni.set(jmeno(n), (vlastni.get(jmeno(n)) || 0) + us);
+          const videne = new Set();
+          for (let k = id; k !== undefined; k = rodic.get(k)) videne.add(jmeno(uzly.get(k)));
+          for (const j of videne) celkem.set(j, (celkem.get(j) || 0) + us);
+        }
+        const radky = (mapa, kolik) => [...mapa.entries()].sort((a, b) => b[1] - a[1]).slice(0, kolik)
+          .map(([j, us]) => `${(100 * us / vse).toFixed(1).padStart(5)} % ${j.slice(0, 150)}`);
+        zapis(`${cas()} [zkouska] profil: ${(vse / 1e6).toFixed(1)} s, vlastni cas:\n${radky(vlastni, 45).join('\n')}`);
+        zapis(`${cas()} [zkouska] profil: cas celkem (funkce i to, co vola):\n${radky(celkem, 70).join('\n')}`);
+      } },
+    ];
+  })() : []),
+  ...vyrazy.map((v) => ({ s: v.s, f: async () => {
+    try {
+      const r = await posli('Runtime.evaluate', { expression: v.vyraz, awaitPromise: true, returnByValue: true });
+      const hodn = r.exceptionDetails ? 'VYJIMKA ' + (r.exceptionDetails.text || '') : hodnota(r.result);
+      zapis(`${cas()} [zkouska] js ${v.vyraz} => ${hodn}`);
+    } catch (e) {
+      zapis(`${cas()} [zkouska] js ${v.vyraz} selhal: ${e.message}`);
+    }
+  } })),
 ].sort((a, b) => a.s - b.s);
 
 for (const u of udalosti) {
@@ -195,4 +374,10 @@ try {
 }
 await uloz(snimek);
 zapis(`${cas()} [zkouska] sit: ${pocty.dotazu} odpovedi, ${pocty.chyb} s chybou, ${(pocty.bajtu / 1048576).toFixed(1)} MB`);
+const nejvetsi = [...odpovedi.values()].filter((o) => o.bajtu > 0).sort((a, b) => b.bajtu - a.bajtu).slice(0, 5);
+for (const o of nejvetsi) {
+  zapis(`${cas()} [zkouska] sit nejvic: ${(o.bajtu / 1048576).toFixed(1)} MB ${o.stav}${o.zMezipameti ? ' z mezipameti' : ''} ${decodeURIComponent(o.url)}`);
+}
+const zMezipameti = [...odpovedi.values()].filter((o) => o.zMezipameti).length;
+zapis(`${cas()} [zkouska] sit: ${zMezipameti} odpovedi z mezipameti prohlizece`);
 await ukonci(0);

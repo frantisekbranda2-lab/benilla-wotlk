@@ -1,3 +1,4 @@
+#[cfg(not(target_arch = "wasm32"))]
 use std::net::{TcpStream, ToSocketAddrs};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -6,6 +7,7 @@ use benilla_srp::wotlk_header::WotlkHeaderCrypto;
 use benilla_srp::{NormalizedString, SESSION_KEY_LENGTH};
 
 use crate::messages::{self, opcode, Character, MoveMode, ServerPacket};
+use crate::transport::Conn;
 use crate::warden::{SharedWarden, WardenLink};
 use crate::SessionEvent;
 
@@ -60,7 +62,7 @@ const GLUE_KEPT: [u16; 9] = [
 
 /// An authenticated world-server session with header encryption active.
 pub struct WorldSession {
-    stream: TcpStream,
+    stream: Conn,
     crypto: Crypto,
     link: LinkFacts,
     /// The language chat sends speak, the character's faction tongue: vmangos drops chat, even
@@ -127,6 +129,10 @@ pub enum WorldConnectEvent {
 impl WorldSession {
     /// Connect and complete the auth handshake with the logon's account and session key, for the
     /// realm list's `realm_id`, which `CMSG_AUTH_SESSION` names to the world server.
+    ///
+    /// web_client: blokujici, pro nastroje, sondy a zkousky; klient vola
+    /// [`Self::connect_queued_async`].
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn connect(
         addr: impl ToSocketAddrs,
         username: &str,
@@ -140,6 +146,7 @@ impl WorldSession {
     /// `false` abandons the connect.
     /// Deviation: checked per queue packet where the reference checks each tick, so a cancel can
     /// lag one server update.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn connect_queued(
         addr: impl ToSocketAddrs,
         username: &str,
@@ -147,8 +154,39 @@ impl WorldSession {
         realm_id: u8,
         on_event: &mut dyn FnMut(WorldConnectEvent) -> bool,
     ) -> Result<Self> {
+        let stream = TcpStream::connect(addr).context("connecting to world server")?;
+        futures_lite::future::block_on(Self::handshake(
+            Conn::from_stream(stream),
+            username,
+            session_key,
+            realm_id,
+            on_event,
+        ))
+    }
+
+    /// web_client: [`Self::connect_queued`] jako budoucnost, na adresu ze seznamu realmu
+    /// (`host:port`). Na Windows ji sitove vlakno dotahne pres `block_on`, v prohlizeci spojeni
+    /// vede pres WebSocket serveru stranky.
+    pub async fn connect_queued_async(
+        address: &str,
+        username: &str,
+        session_key: [u8; SESSION_KEY_LENGTH],
+        realm_id: u8,
+        on_event: &mut dyn FnMut(WorldConnectEvent) -> bool,
+    ) -> Result<Self> {
+        let stream = crate::dial_world(address).await?;
+        Self::handshake(stream, username, session_key, realm_id, on_event).await
+    }
+
+    /// The authentication on a dialled connection: both connects' body past the dial.
+    async fn handshake(
+        mut stream: Conn,
+        username: &str,
+        session_key: [u8; SESSION_KEY_LENGTH],
+        realm_id: u8,
+        on_event: &mut dyn FnMut(WorldConnectEvent) -> bool,
+    ) -> Result<Self> {
         let mut queued = false;
-        let mut stream = TcpStream::connect(addr).context("connecting to world server")?;
         if !on_event(WorldConnectEvent::Connected) {
             bail!("world connect abandoned");
         }
@@ -161,7 +199,7 @@ impl WorldSession {
             .set_read_timeout(Some(HANDSHAKE_READ_TIMEOUT))
             .context("setting handshake read timeout")?;
 
-        let (challenge_opcode, challenge) = recv_raw(&mut stream, None)?;
+        let (challenge_opcode, challenge) = recv_raw(&mut stream, None).await?;
         let server_seed = server_seed(challenge_opcode, &challenge)?;
 
         let username_n =
@@ -203,7 +241,7 @@ impl WorldSession {
         // AUTH_RESPONSE is not always first, so others are skipped; Warden data is answered in
         // place by the read.
         loop {
-            let packet = session.recv_glue()?;
+            let packet = session.recv_glue().await?;
             match packet {
                 ServerPacket::AuthResponse {
                     result,
@@ -321,11 +359,17 @@ impl WorldSession {
 
     /// `CMSG_REALM_SPLIT` with `state`, then its answer read off the link, kept for
     /// [`Self::take_glue_events`]: the character screen asks as it shows, with nothing after it to
-    /// read the answer in.
+    /// read the answer in. Blocking: the native twin of [`Self::realm_split_async`].
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn realm_split(&mut self, state: u32) -> Result<()> {
+        futures_lite::future::block_on(self.realm_split_async(state))
+    }
+
+    /// [`Self::realm_split`], awaited.
+    pub async fn realm_split_async(&mut self, state: u32) -> Result<()> {
         self.send(opcode::CMSG_REALM_SPLIT, &messages::realm_split(state))?;
         loop {
-            if let Some(ServerPacket::RealmSplit(_)) = self.recv_parsed()? {
+            if let Some(ServerPacket::RealmSplit(_)) = self.recv_parsed().await? {
                 return Ok(());
             }
         }
@@ -335,8 +379,19 @@ impl WorldSession {
     /// link and kept for [`Self::take_glue_events`], as a create waits for its result. A
     /// declension waits for nothing: AzerothCore drops it unanswered while declined names are off,
     /// and a later read keeps an answer that does come. Returns a success's guid and name, which
-    /// the world entry that may follow logs in under.
+    /// the world entry that may follow logs in under. Blocking: the native twin of
+    /// [`Self::char_service_async`].
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn char_service(&mut self, opcode: u16, body: &[u8]) -> Result<Option<(u64, String)>> {
+        futures_lite::future::block_on(self.char_service_async(opcode, body))
+    }
+
+    /// [`Self::char_service`], awaited.
+    pub async fn char_service_async(
+        &mut self,
+        opcode: u16,
+        body: &[u8],
+    ) -> Result<Option<(u64, String)>> {
         if opcode == opcode::CMSG_SET_PLAYER_DECLINED_NAMES {
             self.send(opcode, body)?;
             return Ok(None);
@@ -357,7 +412,7 @@ impl WorldSession {
                     .filter(|_| r.result == 0)
                     .map(|a| (a.guid, a.name.clone()))
             };
-            match self.recv_parsed()? {
+            match self.recv_parsed().await? {
                 Some(ServerPacket::CharRename(r)) if answer == opcode::SMSG_CHAR_RENAME => {
                     return Ok(r.renamed.filter(|_| r.result == 0));
                 }
@@ -399,8 +454,8 @@ impl WorldSession {
 
     /// One packet of the handshake or the roster: the auth response and the character list parsed,
     /// every other packet left as [`ServerPacket::Other`]. Warden data is answered here.
-    fn recv_glue(&mut self) -> Result<ServerPacket> {
-        let (opcode, body) = recv_raw(&mut self.stream, Some(&mut self.crypto.decrypter))?;
+    async fn recv_glue(&mut self) -> Result<ServerPacket> {
+        let (opcode, body) = recv_raw(&mut self.stream, Some(&mut self.crypto.decrypter)).await?;
         match opcode {
             opcode::SMSG_WARDEN_DATA => {
                 self.on_warden(&body)?;
@@ -431,10 +486,18 @@ impl WorldSession {
         }
     }
 
-    /// Read + decrypt + parse one server packet, answering any Warden data on the way.
+    /// Read + decrypt + parse one server packet, answering any Warden data on the way. Blocking:
+    /// the native twin of [`Self::recv_async`].
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn recv(&mut self) -> Result<ServerPacket> {
+        futures_lite::future::block_on(self.recv_async())
+    }
+
+    /// [`Self::recv`], awaited.
+    pub async fn recv_async(&mut self) -> Result<ServerPacket> {
         let packet = loop {
-            let (opcode, body) = recv_raw(&mut self.stream, Some(&mut self.crypto.decrypter))?;
+            let (opcode, body) =
+                recv_raw(&mut self.stream, Some(&mut self.crypto.decrypter)).await?;
             if opcode == opcode::SMSG_WARDEN_DATA {
                 self.on_warden(&body)?;
                 continue;
@@ -460,8 +523,8 @@ impl WorldSession {
     /// not parse: skipped, as the world stream skips it ([`WorldReader::poll`]), since back from
     /// the world the link still carries what the world session left in flight (a pong, a reply
     /// vmangos serves to an authenticated session).
-    fn recv_parsed(&mut self) -> Result<Option<ServerPacket>> {
-        match self.recv() {
+    async fn recv_parsed(&mut self) -> Result<Option<ServerPacket>> {
+        match self.recv_async().await {
             Ok(packet) => Ok(Some(packet)),
             Err(e) if e.downcast_ref::<super::Unparsed>().is_some() => Ok(None),
             Err(e) => Err(e),
@@ -520,10 +583,17 @@ impl WorldSession {
     }
 
     /// Request and return the character list, remembering each race for the chat language.
+    /// Blocking: the native twin of [`Self::char_enum_async`].
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn char_enum(&mut self) -> Result<Vec<Character>> {
+        futures_lite::future::block_on(self.char_enum_async())
+    }
+
+    /// [`Self::char_enum`], awaited.
+    pub async fn char_enum_async(&mut self) -> Result<Vec<Character>> {
         self.send(opcode::CMSG_CHAR_ENUM, &[])?;
         loop {
-            let packet = self.recv_glue()?;
+            let packet = self.recv_glue().await?;
             match packet {
                 ServerPacket::CharEnum { characters } => {
                     self.link.roster_races = characters.iter().map(|c| (c.guid, c.race)).collect();
@@ -540,21 +610,35 @@ impl WorldSession {
         }
     }
 
-    /// Create a character; returns the `SMSG_CHAR_CREATE` result byte.
+    /// Create a character; returns the `SMSG_CHAR_CREATE` result byte. Blocking: the native twin
+    /// of [`Self::create_character_async`].
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn create_character(&mut self, req: &messages::CharCreateReq) -> Result<u8> {
+        futures_lite::future::block_on(self.create_character_async(req))
+    }
+
+    /// [`Self::create_character`], awaited.
+    pub async fn create_character_async(&mut self, req: &messages::CharCreateReq) -> Result<u8> {
         self.send(opcode::CMSG_CHAR_CREATE, &messages::char_create(req))?;
         loop {
-            if let Some(ServerPacket::CharCreate { result }) = self.recv_parsed()? {
+            if let Some(ServerPacket::CharCreate { result }) = self.recv_parsed().await? {
                 return Ok(result);
             }
         }
     }
 
     /// Delete a character at character select; returns the `SMSG_CHAR_DELETE` result byte.
+    /// Blocking: the native twin of [`Self::delete_character_async`].
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn delete_character(&mut self, guid: u64) -> Result<u8> {
+        futures_lite::future::block_on(self.delete_character_async(guid))
+    }
+
+    /// [`Self::delete_character`], awaited.
+    pub async fn delete_character_async(&mut self, guid: u64) -> Result<u8> {
         self.send(opcode::CMSG_CHAR_DELETE, &messages::full_guid(guid))?;
         loop {
-            if let Some(ServerPacket::CharDelete { result }) = self.recv_parsed()? {
+            if let Some(ServerPacket::CharDelete { result }) = self.recv_parsed().await? {
                 return Ok(result);
             }
         }
@@ -1083,9 +1167,11 @@ impl WorldSession {
         self.stream
             .set_read_timeout(None)
             .context("clearing handshake read timeout")?;
-        let read_stream = self
+        // web_client: na Windows dva popisovace tehoz socketu, v prohlizeci dve drzadla jednoho
+        // WebSocketu.
+        let (read_stream, write_stream) = self
             .stream
-            .try_clone()
+            .split()
             .context("cloning world socket for split")?;
         let Crypto {
             encrypter,
@@ -1099,7 +1185,7 @@ impl WorldSession {
                 warden: self.warden.clone(),
             },
             WorldWriter {
-                stream: self.stream,
+                stream: write_stream,
                 encrypter,
                 chat_language: self.chat_language,
                 mover: self.mover,
@@ -1116,10 +1202,13 @@ impl WorldSession {
     pub fn rejoin(reader: WorldReader, writer: WorldWriter) -> Result<Self> {
         // The read half is a clone of the write half's socket; dropping it closes nothing.
         let WorldReader {
-            decrypter, link, ..
+            stream: read_stream,
+            decrypter,
+            link,
+            ..
         } = reader;
         let mut session = WorldSession {
-            stream: writer.stream,
+            stream: Conn::rejoin(read_stream, writer.stream),
             crypto: Crypto {
                 encrypter: writer.encrypter,
                 decrypter,
@@ -1141,12 +1230,19 @@ impl WorldSession {
     }
 
     /// Log out to character select, waiting up to `timeout`; needs a socket read timeout.
+    /// Blocking: the native twin of [`Self::logout_async`].
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn logout(&mut self, timeout: std::time::Duration) -> Result<()> {
+        futures_lite::future::block_on(self.logout_async(timeout))
+    }
+
+    /// [`Self::logout`], awaited.
+    pub async fn logout_async(&mut self, timeout: std::time::Duration) -> Result<()> {
         self.send(opcode::CMSG_LOGOUT_REQUEST, &[])?;
         let deadline = web_time::Instant::now() + timeout;
         let mut denied = false;
         while web_time::Instant::now() < deadline {
-            match self.recv() {
+            match self.recv_async().await {
                 Ok(ServerPacket::LogoutComplete) => return Ok(()),
                 Ok(ServerPacket::LogoutResponse { reason, .. }) => {
                     // A non-zero reason means the server refused (combat, falling, GM-frozen).

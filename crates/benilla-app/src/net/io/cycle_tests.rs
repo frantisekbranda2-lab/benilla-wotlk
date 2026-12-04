@@ -70,14 +70,14 @@ fn an_empty_account_parks_at_select_without_creating_a_character() {
             park_rx,
             screen_asks_roster: Default::default(),
         };
-        let ended = run(
+        let ended = futures_lite::future::block_on(run(
             &events_tx,
             &writer_tx,
             &parks,
             &AtomicU64::new(0),
             &Mutex::new(PingClock::default()),
             &mut Default::default(),
-        );
+        ));
         matches!(ended, Ok(Cycle::Repark))
     });
 

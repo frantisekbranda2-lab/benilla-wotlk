@@ -351,9 +351,19 @@ pub(crate) struct PendingEntryUiLoad;
 /// How long the entry load waits for the account data before it loads the local files.
 const ACCOUNT_DATA_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// When the entry load began waiting for the account data.
+/// The most one frame adds to the account-data wait.
+const ACCOUNT_DATA_WAIT_STEP: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// How long the entry load has waited for the account data, counted a frame at a time.
+///
+/// web_client: jeden snimek pricte nejvys [`ACCOUNT_DATA_WAIT_STEP`]. V prohlizeci klient cte
+/// soubory sveta na jedinem vlakne a prvni snimky po vstupu trvaji i sekundy; po tu dobu nebezi
+/// ani sit, takze cekani merene hodinami vyprselo driv, nez odpoved serveru vubec prisla na radu.
 #[derive(Resource, Clone, Copy)]
-struct AccountDataWait(web_time::Instant);
+struct AccountDataWait {
+    waited: std::time::Duration,
+    last: web_time::Instant,
+}
 
 /// The boot VM, parked between the world-entry edge and the deferred load, out of every feed's
 /// reach: each feed takes the VM as an `Option` and returns on `None`.
@@ -452,9 +462,15 @@ pub(crate) fn run_pending_entry_load(world: &mut World) {
     // Deviation: past `ACCOUNT_DATA_WAIT` the UI loads on the local files, where the reference
     // waits for good and never fires `VARIABLES_LOADED`, so a silent server costs no UI.
     if !crate::account_data::ready_for_ui(world) {
-        let since =
-            *world.get_resource_or_insert_with(|| AccountDataWait(web_time::Instant::now()));
-        if since.0.elapsed() < ACCOUNT_DATA_WAIT {
+        let now = web_time::Instant::now();
+        let mut wait = world.get_resource_or_insert_with(|| AccountDataWait {
+            waited: std::time::Duration::ZERO,
+            last: now,
+        });
+        let step = now.duration_since(wait.last).min(ACCOUNT_DATA_WAIT_STEP);
+        wait.waited += step;
+        wait.last = now;
+        if wait.waited < ACCOUNT_DATA_WAIT {
             return;
         }
         warn!("ui_script: no account data times from the server — the UI loads the local files");
@@ -868,6 +884,37 @@ pub(crate) fn shutdown_ui_state(
     crate::ui_saved::save(script, identity);
     addons::save_addon_variables(script, identity);
     addons::save_enable_state(script, identity);
+}
+
+/// web_client: jak casto se v prohlizeci prubezne zapisuji ulozene promenne.
+#[cfg(target_arch = "wasm32")]
+const WEB_AUTOSAVE_SECS: f64 = 30.0;
+
+/// web_client: prubezny zapis ulozenych promennych hry i addonu ve svete. Predloha je pise jen
+/// pri odhlaseni ([`shutdown_ui_state`]); v prohlizeci hrac casto jen zavre zalozku, coz se
+/// klientovi neohlasi, a bez tohoto by prisel o polohy oken a nastaveni addonu. Zadne udalosti
+/// se neposilaji, jen se zapise totez, co by se zapsalo pri odhlaseni.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn web_autosave(world: &mut World, mut next: Local<f64>) {
+    let now = world.resource::<Time<Real>>().elapsed_secs_f64();
+    if now < *next {
+        return;
+    }
+    *next = now + WEB_AUTOSAVE_SECS;
+    // Dokud se UI ve hre nenacetlo, zapis by ulozene soubory prepsal prazdnym stavem.
+    if world.contains_resource::<PendingEntryUiLoad>() {
+        return;
+    }
+    let Some(identity) = world
+        .get_resource::<AddOnIdentity>()
+        .and_then(|id| id.0.clone())
+    else {
+        return;
+    };
+    super::live::with_live_world(world, |script| {
+        crate::ui_saved::save(script, Some(&identity));
+        addons::save_addon_variables(script, Some(&identity));
+    });
 }
 
 /// `OnExit(InWorld)`, a `/logout` or a disconnect (two of the reference's five roots): run the

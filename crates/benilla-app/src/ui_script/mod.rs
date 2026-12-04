@@ -438,6 +438,12 @@ impl Plugin for UiScriptPlugin {
         // The quit root runs in `Last`: the close button's `AppExit` is written in `PostUpdate`.
         crate::shutdown::on_app_exit(app, shutdown_on_exit.into_configs());
         glue_mgr::register(app);
+        // web_client: zavreni zalozky se klientovi neohlasi, ulozene promenne se pisi prubezne.
+        #[cfg(target_arch = "wasm32")]
+        app.add_systems(
+            Last,
+            lifecycle::web_autosave.run_if(in_state(crate::char_select::ClientState::InWorld)),
+        );
         app.init_resource::<UiScaleCvar>()
             .init_resource::<UiScaleSetting>()
             // Before anything reads the scale: at boot after the file's rows land, then each frame

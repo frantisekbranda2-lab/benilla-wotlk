@@ -1,9 +1,7 @@
-use std::io::Read;
-use std::net::TcpStream;
-
 use anyhow::{anyhow, Result};
 
 use crate::messages::{self, ServerPacket};
+use crate::transport::{ConnReader, ReadExactAsync};
 
 use super::cipher::{read_server_header, Decrypter};
 use super::recv_packet;
@@ -12,16 +10,22 @@ use super::recv_packet;
 /// and what the connection learned before the split, for
 /// [`WorldSession::rejoin`](super::WorldSession::rejoin).
 pub struct WorldReader {
-    pub(super) stream: TcpStream,
+    pub(super) stream: ConnReader,
     pub(super) decrypter: Decrypter,
     pub(super) link: super::session::LinkFacts,
     pub(super) warden: crate::warden::SharedWarden,
 }
 
 impl WorldReader {
-    /// Read + decrypt one server packet (blocking).
+    /// Read + decrypt one server packet (blocking): the native twin of [`Self::recv_async`].
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn recv(&mut self) -> Result<ServerPacket> {
-        recv_packet(&mut self.stream, Some(&mut self.decrypter))
+        futures_lite::future::block_on(self.recv_async())
+    }
+
+    /// Read + decrypt one server packet.
+    pub async fn recv_async(&mut self) -> Result<ServerPacket> {
+        recv_packet(&mut self.stream, Some(&mut self.decrypter)).await
     }
 
     /// Warden data off the world stream: its scripts, then [`crate::SessionEvent::WardenReplies`]
@@ -44,11 +48,19 @@ impl WorldReader {
 
     /// Read one packet and decode it into a [`crate::Poll`]; errors only when the socket fails. The
     /// whole body is read before parsing, so an unparseable packet is skipped, the stream aligned.
+    /// Blocking: the native twin of [`Self::poll_async`].
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn poll(&mut self) -> Result<crate::Poll> {
+        futures_lite::future::block_on(self.poll_async())
+    }
+
+    /// web_client: [`Self::poll`] jako budoucnost; v prohlizeci ceka na ramec z WebSocketu.
+    pub async fn poll_async(&mut self) -> Result<crate::Poll> {
         let (body_len, opcode) = read_server_header(&mut self.stream, Some(&mut self.decrypter))
+            .await
             .map_err(|e| anyhow!("world stream closed: {e}"))?;
         let mut body = vec![0u8; body_len];
-        if let Err(e) = self.stream.read_exact(&mut body) {
+        if let Err(e) = self.stream.read_exact_async(&mut body).await {
             return Err(anyhow!("world stream closed: {e}"));
         }
         if opcode == crate::messages::opcode::SMSG_WARDEN_DATA {
