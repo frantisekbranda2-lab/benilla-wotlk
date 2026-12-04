@@ -179,6 +179,22 @@ impl Build {
                 }
                 source_dir = cpp_source_dir
             }
+            // web_client: prohlizec (wasm32-unknown-unknown) prekladame stejnym C proti sysrootu
+            // wasi-sdk ($WASI_SDK) s LLVM SJLJ, jako wenilla; lua_Integer je long long (mlua-sys).
+            _ if target == "wasm32-unknown-unknown" => {
+                let sdk = env::var("WASI_SDK")
+                    .map_err(|_| "WASI_SDK must point at an unpacked wasi-sdk for wasm32-unknown-unknown".to_string())?;
+                let sdk = PathBuf::from(sdk);
+                config.compiler(sdk.join("bin").join(if cfg!(windows) { "clang.exe" } else { "clang" }));
+                config.archiver(sdk.join("bin").join(if cfg!(windows) { "llvm-ar.exe" } else { "llvm-ar" }));
+                config.flag(format!("--sysroot={}", sdk.join("share").join("wasi-sysroot").display()));
+                config.flag("--target=wasm32-wasip1");
+                config.define("_WASI_EMULATED_SIGNAL", None);
+                config.define("LUA_INTEGER", Some("long long"));
+                config.flag("-mllvm").flag("-wasm-enable-eh");
+                config.flag("-mllvm").flag("-wasm-use-legacy-eh=false");
+                config.flag("-mllvm").flag("-wasm-enable-sjlj");
+            }
             _ if target.contains("wasi") => {
                 // WASI is posix-like, but further patches are needed to the Lua
                 // source to get it compiling.

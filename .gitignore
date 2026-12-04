@@ -46,3 +46,7 @@ __pycache__/
 
 # Release archives `scripts/release/package.sh` stages.
 /dist/
+
+# web_client: nastroje pro preklad do WebAssembly (wasi-sdk, binaryen) a hotova stranka.
+/tools/
+/web/dist/
