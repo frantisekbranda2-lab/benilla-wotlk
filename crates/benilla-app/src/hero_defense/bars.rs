@@ -23,6 +23,9 @@
 //! Nepritel ma vlevo od ukazatele ikonu role ([`EnemyRoles`], radek `ER` ze serveru): mec bezny
 //! utocnik, stit obrance (stitonos, odolna vlna), plus lecitel, dyka assassin (jde po hrdinovi),
 //! luk strelec, Cripple oslabovac, lebka boss.
+//!
+//! Elita na zavolani (hrac si ji zavolal do vlny, server `HD_TRAIT_CHAMPION`, znak `E` za roli
+//! v radku `ER`) ma ukazatel vetsi, ve zlatem ramecku a vzdy s textem zivotu.
 
 use std::collections::HashMap;
 
@@ -68,6 +71,14 @@ const BACK: [f32; 4] = [0.04, 0.04, 0.05, 0.78];
 const EDGE: [f32; 4] = [0.0, 0.0, 0.0, 0.9];
 const LIT_EDGE: [f32; 4] = [1.0, 0.82, 0.2, 1.0];
 const GHOST: [f32; 4] = [1.0, 0.93, 0.75, 0.85];
+/// Elita na zavolani: zlaty ramecek kolem ukazatele (sirka v px pri 1080; nahore svetlejsi, dole
+/// tmavsi, at vypada jako kov) a o kolik je jeji ukazatel vetsi. Cil nebo jednotka pod mysi ma
+/// uvnitr ramecku bilou linku (zlaty okraj cile by s rameckem splynul).
+const ELITE_FRAME_1080: f32 = 2.5;
+const ELITE_GOLD_HI: [f32; 4] = [1.0, 0.9, 0.42, 1.0];
+const ELITE_GOLD_LO: [f32; 4] = [0.84, 0.56, 0.08, 1.0];
+const ELITE_LIT_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+const ELITE_SCALE: f32 = 1.2;
 
 /// Ikony aur nad ukazatelem: velikost (px pri 1080), mezera mezi nimi a nad ukazatelem, nejvic
 /// ikon v rade.
@@ -173,11 +184,12 @@ pub(super) fn plugin(app: &mut App) {
 }
 
 /// Role nepratel ze serveru: radek `ER;guid,role;guid,role` v `SMSG_DBLOOKUP` (`core`
-/// `HdGame::QueueRole`, guid hexadecimalne). Posila se pri vyvolani a kazde 4 s znovu.
+/// `HdGame::QueueRole`, guid hexadecimalne). Posila se pri vyvolani a kazde 4 s znovu. Za znakem
+/// role muze byt `E`: elita na zavolani (zlaty ramecek).
 #[derive(Resource, Default)]
 pub(crate) struct EnemyRoles {
-    /// guid -> (role, cas posledni zpravy v sekundach `Time::elapsed`).
-    roles: HashMap<u64, (char, f64)>,
+    /// guid -> (role, elita na zavolani, cas posledni zpravy v sekundach `Time::elapsed`).
+    roles: HashMap<u64, (char, bool, f64)>,
 }
 
 impl EnemyRoles {
@@ -186,20 +198,22 @@ impl EnemyRoles {
             let Some((guid, role)) = entry.split_once(',') else {
                 continue;
             };
-            let (Ok(guid), Some(role)) = (u64::from_str_radix(guid, 16), role.chars().next())
-            else {
+            let mut flags = role.chars();
+            let (Ok(guid), Some(role)) = (u64::from_str_radix(guid, 16), flags.next()) else {
                 continue;
             };
-            self.roles.insert(guid, (role, now));
+            let elite = flags.any(|c| c == 'E');
+            self.roles.insert(guid, (role, elite, now));
         }
     }
 
-    fn get(&self, guid: u64) -> Option<char> {
-        self.roles.get(&guid).map(|&(role, _)| role)
+    /// Role a jestli je to elita na zavolani.
+    fn get(&self, guid: u64) -> Option<(char, bool)> {
+        self.roles.get(&guid).map(|&(role, elite, _)| (role, elite))
     }
 
     fn prune(&mut self, now: f64) {
-        self.roles.retain(|_, &mut (_, at)| at + ROLE_TTL > now);
+        self.roles.retain(|_, &mut (_, _, at)| at + ROLE_TTL > now);
     }
 }
 
@@ -386,6 +400,8 @@ struct Bar {
     auras: Vec<(Handle<Image>, u8, Option<f32>)>,
     /// Role nepritele (ikona vlevo), [`EnemyRoles`].
     role: Option<char>,
+    /// Elita na zavolani: zlaty ramecek ([`elite_frame`]).
+    elite: bool,
     /// Nepritel s plnymi zivoty (ne v cili, ne pod mysi, bez debuffu): proužek bez textu zivotu,
     /// stejne vysoky jako ostatni.
     compact: bool,
@@ -399,11 +415,22 @@ fn bar_size(bar: &Bar, snap: &impl Fn(f32) -> f32) -> (f32, f32) {
     (w, h)
 }
 
+/// Sirka zlateho ramecku elity na zavolani kolem okraje ukazatele (0 = ukazatel ramecek nema).
+fn elite_frame(bar: &Bar, snap: &impl Fn(f32) -> f32) -> f32 {
+    if bar.elite {
+        snap((ELITE_FRAME_1080 * bar.scale).max(2.0))
+    } else {
+        0.0
+    }
+}
+
 /// Obdelnik, ktery ukazatel zabira (prouzek, ikona role vlevo, rada aur nahore), pro rozestup.
 fn bar_footprint(bar: &Bar, snap: &impl Fn(f32) -> f32) -> Rect {
     let (w, h) = bar_size(bar, snap);
     let left = bar.centre.x - w * 0.5;
     let top = bar.centre.y - h;
+    // Zlaty ramecek elity presahuje prouzek na vsech stranach; role a aury jsou az za nim.
+    let frame = elite_frame(bar, snap);
     let role = bar
         .role
         .map_or(0.0, |r| role_icon_size(h, r) + ROLE_GAP_1080 * bar.scale);
@@ -417,10 +444,10 @@ fn bar_footprint(bar: &Bar, snap: &impl Fn(f32) -> f32) -> Rect {
         .role
         .map_or(0.0, |r| (role_icon_size(h, r) - h).max(0.0) * 0.5);
     Rect::new(
-        left - role,
-        top - aura.max(role_over),
-        left + w,
-        top + h + role_over,
+        left - frame - role,
+        top - (frame + aura).max(role_over),
+        left + w + frame,
+        top + h + frame.max(role_over),
     )
 }
 
@@ -608,17 +635,21 @@ fn draw_bars(
         seen.push(entity);
 
         let t = ((dist - SHRINK_FROM) / (RANGE - SHRINK_FROM)).clamp(0.0, 1.0);
-        let role = if attackable {
-            world.roles.get(guid.0)
-        } else {
-            None
+        let (role, elite) = match world.roles.get(guid.0) {
+            Some((role, elite)) if attackable => (Some(role), elite),
+            _ => (None, false),
         };
         bars.push(Bar {
             entity,
-            compact: attackable && frac >= 1.0 && !lit && auras.is_empty() && role != Some('B'),
+            compact: attackable
+                && frac >= 1.0
+                && !lit
+                && auras.is_empty()
+                && role != Some('B')
+                && !elite,
             dist,
             centre: screen,
-            scale: px * (1.0 - t * (1.0 - FAR_SCALE)),
+            scale: px * (1.0 - t * (1.0 - FAR_SCALE)) * if elite { ELITE_SCALE } else { 1.0 },
             health: frac,
             hp: health as u32,
             max_hp: max as u32,
@@ -635,6 +666,7 @@ fn draw_bars(
             lit,
             auras,
             role,
+            elite,
         });
     }
     ghosts.retain(|e, _| seen.contains(e));
@@ -651,14 +683,26 @@ fn draw_bars(
         let top = snap(bar.centre.y - h);
         let outer = Rect::new(left - edge, top - edge, left + w + edge, top + h + edge);
         let inner = Rect::new(left, top, left + w, top + h);
+        // Elita na zavolani: zlaty ramecek s tmavou linkou kolem; `framed` je ukazatel i s nim.
+        let frame = elite_frame(&bar, &snap);
+        let framed = if bar.elite {
+            Rect::new(
+                outer.min.x - frame - edge,
+                outer.min.y - frame - edge,
+                outer.max.x + frame + edge,
+                outer.max.y + frame + edge,
+            )
+        } else {
+            outer
+        };
         // Klikaci plocha: ukazatel s ikonou role vlevo, aspon 8 px vysoka (nizky proužek).
         {
-            let pad = ((8.0 * px - outer.height()) * 0.5).max(0.0);
+            let pad = ((8.0 * px - framed.height()) * 0.5).max(0.0);
             let role = bar
                 .role
                 .map_or(0.0, |r| role_icon_size(h, r) + 3.0 * bar.scale);
-            let a = origin + Vec2::new(outer.min.x - role, outer.min.y - pad);
-            let b = origin + Vec2::new(outer.max.x, outer.max.y + pad);
+            let a = origin + Vec2::new(framed.min.x - role, framed.min.y - pad);
+            let b = origin + Vec2::new(framed.max.x, framed.max.y + pad);
             hits.0.push((Rect::from_corners(a, b), bar.entity));
         }
         let push = |quads: &mut UiQuads, rect: Rect, color: [f32; 4]| {
@@ -671,8 +715,31 @@ fn draw_bars(
                 });
             }
         };
-        // Okraj (u cile zlaty), podklad, svetly pruh, zivoty s prechodem a leskem nahore.
-        push(&mut quads, outer, if bar.lit { LIT_EDGE } else { EDGE });
+        // Zlaty ramecek elity: tmava linka, pak zlato (horni polovina svetlejsi).
+        if bar.elite {
+            push(&mut quads, framed, EDGE);
+            let gold = Rect::new(
+                framed.min.x + edge,
+                framed.min.y + edge,
+                framed.max.x - edge,
+                framed.max.y - edge,
+            );
+            let mid = snap((gold.min.y + gold.max.y) * 0.5);
+            push(
+                &mut quads,
+                Rect::new(gold.min.x, gold.min.y, gold.max.x, mid),
+                ELITE_GOLD_HI,
+            );
+            push(
+                &mut quads,
+                Rect::new(gold.min.x, mid, gold.max.x, gold.max.y),
+                ELITE_GOLD_LO,
+            );
+        }
+        // Okraj (u cile zlaty, u elity v ramecku bily), podklad, svetly pruh, zivoty s prechodem
+        // a leskem nahore.
+        let lit_edge = if bar.elite { ELITE_LIT_EDGE } else { LIT_EDGE };
+        push(&mut quads, outer, if bar.lit { lit_edge } else { EDGE });
         push(&mut quads, inner, BACK);
         if bar.ghost > bar.health {
             let r = Rect::new(left + w * bar.health, top, left + w * bar.ghost, top + h);
@@ -743,7 +810,7 @@ fn draw_bars(
                 let skull = border[3] == 0.0;
                 let size = snap(role_icon_size(h, if skull { 'B' } else { 'S' }));
                 let gap = snap((ROLE_GAP_1080 * bar.scale).max(1.0));
-                let right = outer.min.x - gap;
+                let right = framed.min.x - gap;
                 let mid = (outer.min.y + outer.max.y) * 0.5;
                 let icon = Rect::new(
                     right - size,
@@ -788,7 +855,7 @@ fn draw_bars(
         let n = bar.auras.len() as f32;
         let row = n * size + (n - 1.0) * (gap + 2.0 * edge);
         let mut x = snap(bar.centre.x - row * 0.5);
-        let bottom = outer.min.y - gap - edge;
+        let bottom = framed.min.y - gap - edge;
         let (c0, c1) = (ICON_CROP, 1.0 - ICON_CROP);
         for (texture, stacks, elapsed) in &bar.auras {
             let icon = Rect::new(x, bottom - size, x + size, bottom);
