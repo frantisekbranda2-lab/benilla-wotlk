@@ -37,6 +37,11 @@
 // --prepinac "--ignore-certificate-errors-spki-list=<otisk klice>", po kterem Chrome bere vlastni
 // certifikat serveru jako duveryhodny).
 //
+// Do logu jde vzdy i to, jak skoncil kazdy WebSocket stranky (spojeni klienta s prihlasovacim
+// a hernim serverem): "zkouska: websocket /ws/8085 zavren: kod 1005, ciste, zavrel ho server".
+// Kod 1006 (neciste) znamena spojeni, ktere spadlo po ceste; ciste zavreni bez volani stranky
+// znamena, ze ho ukoncil server.
+//
 // Server pro kamarady (HTTPS s vlastnim certifikatem): Chrome nejdriv ukaze varovani. Potvrdit ho
 // jako clovek jde napsanim `thisisunsafe` (--text "thisisunsafe@2"), coz je totez jako tlacitko
 // Rozsirena nastaveni a odkaz Pokracovat na web. Prihlaseni: kliknout do pole a psat, nebo --js,
@@ -244,6 +249,29 @@ await posli('Emulation.setDeviceMetricsOverride', { width: sirka, height: vyska,
 // Okno bez obrazovky nema fokus, a klavesy by pak nedosly ke hre, dokud by ho stranka nedostala
 // nahodou (klikem nebo snimkem). Takhle se stranka chova jako okno v popredi.
 try { await posli('Emulation.setFocusEmulationEnabled', { enabled: true }); } catch {}
+// Klient pri ztrate spojeni se serverem napise jen "websocket closed". Stranka proto dostane
+// obal kolem WebSocketu, ktery do konzole zapise, jak spojeni skoncilo: kod a kdo ho zavrel.
+// Zaviraci ramec od serveru (kod 1005 nebo 1000, ciste) znamena, ze spojeni ukoncil herni server
+// nebo server stranky; kod 1006 (neciste), ze spadlo po ceste. Protokol DevTools zaviraci ramce
+// nehlasi, proto to meri stranka sama.
+await posli('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+  const Puvodni = window.WebSocket;
+  if (!Puvodni) return;
+  window.WebSocket = new Proxy(Puvodni, {
+    construct(cil, argy) {
+      const ws = new cil(...argy);
+      const cesta = String(argy[0]).replace(/^wss?:\\/\\/[^/]+/, '').replace(/[?#].*$/, '');
+      let stranka = false;
+      const zavri = ws.close;
+      ws.close = function (...a) { stranka = true; return zavri.apply(ws, a); };
+      ws.addEventListener('close', (e) => {
+        const kdo = stranka ? 'zavrela ho stranka' : e.wasClean ? 'zavrel ho server' : 'spojeni spadlo';
+        console.log('zkouska: websocket ' + cesta + ' zavren: kod ' + e.code + ', ' + (e.wasClean ? 'ciste' : 'neciste') + ', ' + kdo);
+      });
+      return ws;
+    },
+  });
+})();` });
 await posli('Page.navigate', { url });
 
 // Kdy se porizovaly snimky obrazovky, v hodinach stranky (performance.now). Porizeni snimku

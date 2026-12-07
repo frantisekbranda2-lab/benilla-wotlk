@@ -163,6 +163,19 @@ prohlížeč a klient na něj při čtení souboru čeká. Hráč tohle nezažij
 Log jde vyhodnotit znovu bez hraní: `node web/zkousky/hra.mjs --vyhodnot <log> --hrdina
 <jméno hrdiny>`.
 
+Když klient za hry přijde o spojení (v logu `net: world stream closed: websocket closed`;
+neprojdou pak vlny, ukazatel ani chyby klienta), řekne řádek `zkouska: websocket /ws/8085 zavren:
+kod …`, jak spojení skončilo. Zapisuje ho zkouška sama, klient kód nepíše:
+
+- `kod 1006, neciste, spojeni spadlo`: spojení spadlo po cestě mezi prohlížečem a serverem,
+- `ciste, zavrel ho server` (kód 1005 nebo 1000): ukončil ho herní server nebo server stránky.
+  Důvod je potřeba hledat na serveru (`tools/prostredi/linux/CTI_ME.md` v modulu, Když hráče za
+  hry odpojí),
+- `zavrela ho stranka` u `/ws/3724` a u prvního `/ws/8085` je v každém běhu: klient tak přechází
+  z přihlášení do světa.
+
+Po takovém běhu zůstane na serveru rozehraná hra (konec části Když se změní hra).
+
 Druhá polovina pravdy je na serveru. Ve výpisu hry (`server\logs\HeroDefense.log`, na hostingu
 `hd log hd 12`) má po zkoušce být:
 
@@ -244,6 +257,9 @@ místo `--novy-hrdina` jen `--hrdina Zkousec`.
 
 Co zkouška na hostingu naměřila 7. 12. 2026 (z domácího připojení, dva běhy): všech 13 bodů,
 0 záseků za 160 s, odezva 44 až 75 ms, zásoba `mimo` 0, na serveru `tick mapy prumer 10 ms`.
+Po nasazení changelogu 36 (`hd aktualizovat`, 8. 12. 2026, tři běhy): prvnímu běhu se 22 s po
+startu hry zavřelo spojení s herním serverem a příčina se nenašla (backlog 31 v modulu); dva
+další prošly všemi 13 body, odezva 42 a 49 ms, 1 a 0 snímků nad 50 ms.
 
 Když `hd` příkaz `zkouska` nezná (hosting má starší verzi než changelog 36), jde skript pustit
 rovnou z gitu, z Git Bash nebo příkazového řádku ve složce modulu serveru:
