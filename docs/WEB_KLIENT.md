@@ -177,15 +177,20 @@ při startu upozorní; varování prohlížeče jde potvrdit i tak a nový certi
 certifikát pro jinou stránku.
 
 **Stahování.** Soubory hry si stránka stáhne najednou, v jednom zabaleném proudu, a uloží je do
-úložiště prohlížeče (zásoba, viz Jak to funguje). Nový hráč stáhne asi 190 MB: 120 MB souborů,
-bez kterých hra nezačne, 19 MB klienta a asi 50 MB na pozadí, když už hraje. Při dalším spuštění
+úložiště prohlížeče (zásoba, viz Jak to funguje). Nový hráč stáhne asi 675 MB: 115 MB souborů,
+bez kterých hra nezačne, 19 MB klienta a asi 540 MB na pozadí, když už hraje. Při dalším spuštění
 se stahuje jen to, co se na serveru změnilo, obvykle skoro nic. Funguje to i u kamaráda, který
 jen potvrdil varování prohlížeče; dřív takový hráč stahoval při každém spuštění všechno znovu,
 protože mu Chrome nic neukládal do mezipaměti. Instalovat certifikát kvůli tomu už není potřeba.
-V prohlížeči zásoba zabere asi 600 MB místa na disku.
+V prohlížeči zásoba zabere asi 1,4 GB místa na disku.
 
-Změřeno se stahováním omezeným na 20 Mbit/s a 30 ms na každý dotaz (hráčské sestavení, hrdina
-u hradu):
+Na pozadí se od 7. 12. 2026 stahuje skoro celý zmenšený klient (dřív 50 MB): dokud v zásobě byly
+jen soubory z několika zkušebních her, četl klient za hry zbytek po jednom a u každého souboru se
+hra na okamžik zastavila (první skutečná hra na hostingu: 464 souborů za sedm minut).
+
+Změřeno ještě s menší zásobou, se stahováním omezeným na 20 Mbit/s a 30 ms na každý dotaz
+(hráčské sestavení, hrdina u hradu); doba do hry se zvětšením zásoby nemění, roste jen stahování
+na pozadí:
 
 | | Výběr hrdiny | Ve hře (načítací obrazovka pryč) | Staženo |
 |---|---|---|---|
@@ -250,7 +255,8 @@ databáze 0,7 GB, server stránky 0,1 GB), takže 4 GB jsou na hraně. Herní se
 jednoho jádra, i když nikdo nehraje, a 70–78 % při zátěžové zkoušce `DEV;stress` (8 arén,
 896 věží, 280 nepřátel); tick mapy při ní zůstal na 10 ms. Osm skutečně připojených hráčů
 změřeno není. Grafickou kartu hosting nepotřebuje, hra se kreslí u hráče. Záleží na rychlosti
-odesílání: nový hráč stahuje 190 MB.
+odesílání: nový hráč stahuje 675 MB, z toho 540 MB na pozadí za hry. Seznam zásoby
+(`web/zasoba.txt`) kopíruje ke stránce `hd aktualizovat`.
 
 **Co tam musí být:**
 
@@ -490,6 +496,11 @@ node web/zkouska.mjs --url https://hd.test:8443/ --profil <nová složka> --seku
   - **Seznam** je `web/zasoba.txt` (jména souborů, nad čarou `---` ty před startem, pod ní ty na
     pozadí); `web/build.sh` ho kopíruje ke stránce a server ho čte při startu. Jsou v něm jen
     jména, žádná data.
+  - **Plnění ze zmenšeného klienta:** `node tools/klient/zasoba_webu.js` v modulu Hero Defense
+    (repozitář serveru) přidá na pozadí všechny soubory zmenšeného klienta kromě těch, které hra
+    skoro jistě nečte (textury postav, hlasy ras, zvuky kouzel, která hra nemá, menu, shadery).
+    Zmenšený klient obsahuje jen to, co hra používá, takže seznam nezávisí na tom, co kdo
+    odehrál. Pouští se po každém novém zmenšení klienta.
   - **Učení:** na co se klient zeptá jednotlivě, to si server zapíše do `hd-web-nauceno.txt` ve
     složce stavu a dalším hráčům to posílá na pozadí. Do seznamu stránky to přenese
     `web/zasoba_pridej.sh <složka stavu> [pred|pozadi]`; pak stránku sestavit nebo seznam
@@ -746,11 +757,13 @@ Co zůstává:
   přihlašovací stránku a klienta i data bez přihlášení odmítl. Se skutečným certifikátem od
   Let's Encrypt vyzkoušený není.
 - **Edge a jiné grafické karty** vyzkoušené nejsou; všechna měření jsou z Chromu na kartě NVIDIA.
-- **Zásoba zabere v prohlížeči asi 600 MB** (soubory hry 370 MB, klient 220 MB). Prohlížeč ji smí
+- **Zásoba zabere v prohlížeči asi 1,4 GB** (soubory hry 1,2 GB, klient 220 MB). Prohlížeč ji smí
   smazat, když na disku dochází místo; hráč pak stáhne všechno znovu.
-- **Seznam zásoby je potřeba udržovat.** Nové jednotky a mapy znamenají nové soubory. Server se
-  je naučí sám, ale až poté, co je první hráč stáhl po jednom a hra se mu přitom zadrhla. Po větší
-  změně hry stojí za to projít ji jednou v prohlížeči a pustit `web/zasoba_pridej.sh`.
+- **Seznam zásoby je potřeba udržovat.** Nové jednotky a mapy znamenají nové soubory: po změně
+  hry s novým vzhledem znovu zmenšit klienta a pustit `tools/klient/zasoba_webu.js` z modulu. Co
+  v seznamu přesto chybí (vzhled hrdiny, zvuk kouzla, které rozbor nenašel), naučí se server
+  sám, ale až poté, co to první hráč stáhl po jednom a hra se mu přitom zadrhla; do seznamu to
+  přenese `web/zasoba_pridej.sh` nebo `zasoba_webu.js --nauceno`.
 - **Velká bitva zůstává těžká.** Zátěžová zkouška, čtyřnásobek nejtěžší skutečné hry, běží i na
   rychlém procesoru na 12 snímků za sekundu. Klient v prohlížeči má jedno vlákno, klient pro
   Windows jich používá víc. Zbylý čas je rozložený rovnoměrně mezi částice, vykreslování,
