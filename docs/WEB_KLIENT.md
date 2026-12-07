@@ -233,28 +233,38 @@ Přepínače `benilla-web-host` navíc k těm z předchozí části:
 ### Na hostingu
 
 Na pronajatém počítači běží totéž co doma: databáze, přihlašovací a herní server a server
-stránky, všechno ze stejné pracovní složky a stejnými spouštěči. Na hostingu to vyzkoušené není;
-tady je, co je připravené a na co si dát pozor.
+stránky. Vyzkoušené je to na Linuxu; na hostingu s Windows ne.
 
-**Jaký počítač.** Windows (stačí Windows Server): spouštěče, přenosná databáze i přeložený
-server jsou pro Windows. Herní server AzerothCore umí i Linux a server stránky je obyčejný
-program v Rustu, ale na Linuxu není nic z toho přeložené ani vyzkoušené. Na tomto počítači
-zabírá běžící herní server 1,3 GB paměti, databáze 0,2 GB a server stránky 40 MB. Rozumné
-minimum jsou 2 jádra a 4 GB paměti, pohodlné 4 jádra a 8 GB, disk SSD. Grafickou kartu hosting
-nepotřebuje, hra se kreslí u hráče. Záleží na rychlosti odesílání: nový hráč stahuje 190 MB.
+**Linux (vyzkoušeno 7. 12. 2026).** Na VPS s Ubuntu 24.04 LTS (2 jádra, 8 GB paměti) se herní
+server i server stránky přeložily beze změny zdrojáků (clang 18, Rust podle
+`rust-toolchain.toml`) a z prohlížeče přes internet prošla celá hra: přihlášení novým účtem,
+nový hrdina, lobby, start, vlny a konec hry. Postup založení, služby a příkaz `hd`, kterým se
+tam všechno ovládá, jsou v modulu Hero Defense: `tools/prostredi/linux/CTI_ME.md`. Místo
+spouštěčů `.bat` a `nastaveni.bat` tam jsou služby systému a soubor `/srv/hd/nastaveni` se
+stejnými jmény (`HDW_WEB_PORT`, `HDW_WEB_ALLOW`, `HDW_WEB_CERT`, `HDW_WEB_KEY`). Stránka se
+sestavuje dál na Windows (`web/build.sh play web/dist-hraci`) a na hosting se nahrává hotová;
+tam se překládá jen server stránky.
+
+**Jaký počítač.** Dvě jádra a 8 GB paměti stačí: obsazeno je 3,2 GB (herní server 2,0 GB,
+databáze 0,7 GB, server stránky 0,1 GB), takže 4 GB jsou na hraně. Herní server bere 50–60 %
+jednoho jádra, i když nikdo nehraje, a 70–78 % při zátěžové zkoušce `DEV;stress` (8 arén,
+896 věží, 280 nepřátel); tick mapy při ní zůstal na 10 ms. Osm skutečně připojených hráčů
+změřeno není. Grafickou kartu hosting nepotřebuje, hra se kreslí u hráče. Záleží na rychlosti
+odesílání: nový hráč stahuje 190 MB.
 
 **Co tam musí být:**
 
-- Pracovní složka Hero Defense: přeložený herní server, databáze, modul a `benilla-wotlk-web`
-  s `target\debug\benilla-web-host.exe` a se sestavenou stránkou `web\dist-hraci`. Překládat
-  na hostingu není potřeba, stačí zkopírovat přeložené.
-- Složka `Data` z instalace hry 3.3.5a (17 GB) a cesta k instalaci ve `WOW_INSTALL`
-  v `nastaveni.bat`. Zmenšený klient z balíčku (`klient\WoW`, 1,4 GB) dnes nestačí: vznikl před
-  jednotkami přidanými později a ze souborů, které stránka potřebuje, mu jich 321 chybí. Po novém
-  zmenšení (`Zmensit klienta.bat`) by stačit měl, vyzkoušené to není. Server stránky při startu
-  vypíše, kolik souborů ze zásoby v datech našel a kolik ne (`zasoba: …`).
-- V `nastaveni.bat` na hostingu `set "WOW_HOST=localhost:3724"`: server stránky se připojuje
-  k hernímu serveru na témže počítači. S adresou cizího serveru by hráče posílal na něj.
+- Přeložený herní server s modulem, databáze, mapy serveru a `benilla-wotlk-web` s přeloženým
+  `benilla-web-host` a se sestavenou stránkou `web/dist-hraci`. Na Linuxu se herní server
+  a server stránky překládají na místě (čtvrt hodiny a 2 minuty), na Windows stačí zkopírovat
+  přeložené.
+- Data hry 3.3.5a. Stačí zmenšený klient (`klient\WoW\Data`, 1,5 GB), pokud vznikl
+  z aktuální verze hry (`Zmensit klienta.bat`): proti seznamu zásoby mu 7. 12. 2026 chybělo
+  12 souborů a hra žádný z nich nepotřebuje. Server stránky při startu vypíše, kolik souborů ze
+  zásoby v datech našel a kolik ne (`zasoba: …`). Plná složka `Data` (17 GB) funguje taky.
+- Server stránky se připojuje k hernímu serveru na témže počítači: na Windows
+  `set "WOW_HOST=localhost:3724"` v `nastaveni.bat`, na Linuxu to dělá `web_start.sh` sám.
+  S adresou cizího serveru by hráče posílal na něj.
 
 **Síť.** Zvenku má být dostupný jediný port, port stránky (výchozí 8443; `HDW_WEB_PORT=443` dá
 adresu bez čísla portu). Hráči v prohlížeči mluví jen se serverem stránky a ten se k hernímu
@@ -270,26 +280,29 @@ Dvě cesty:
   rozsahy, které používá WireGuard nebo ZeroTier, server přijímá sám od sebe, a z internetu se
   na něj nikdo jiný nedostane.
 - **Seznam adres.** Bez VPN: `HDW_WEB_ALLOW` s veřejnými adresami kamarádů oddělenými mezerou,
-  například `set "HDW_WEB_ALLOW=88.1.2.3 90.4.5.6"`. Server pak přijímá spojení jen z nich.
+  například `set "HDW_WEB_ALLOW=88.1.2.3 90.4.5.6"`; na Linuxu je přidává a ubírá
+  `hd povolit <adresa>` a `hd zakazat <adresa>`. Server pak přijímá spojení jen z nich.
   Kamarád, kterému se adresa mění (většina domácích připojení), se po změně nepřipojí, dokud se
   seznam neupraví a server stránky nepustí znovu.
 
-Stejné omezení patří i do brány firewall hostingu a Windows (pravidlo pro port stránky
-s `remoteip=`), aby cizí spojení neodmítal až server stránky.
+Stejné omezení patří i do brány firewall hostingu (na Windows pravidlo pro port stránky
+s `remoteip=`, na Linuxu ho do `ufw` zapisuje `hd povolit`), aby cizí spojení neodmítal až
+server stránky.
 
 **Zkušební účet.** Účet `hdtest` má práva GM a heslo stejné jako jméno; používají ho zkoušky
-a je v této dokumentaci. Na hostingu mu před otevřením serveru kamarádům změnit heslo (v okně
-herního serveru `account set password hdtest <nové> <nové>`), nebo ho smazat
-(`account delete hdtest`).
+a je v této dokumentaci. Na hosting nepatří: s novou databází tam není, a kdo databázi přenáší,
+ten mu před otevřením serveru kamarádům změní heslo (na konzoli herního serveru
+`account set password hdtest <nové> <nové>`), nebo ho smaže (`account delete hdtest`).
 
 **Certifikát.** Dvě možnosti:
 
 - **Vlastní** (výchozí, nic se nenastavuje). Kamarád poprvé potvrdí varování prohlížeče.
   Na stahování to vliv nemá, zásoba funguje i tak.
-- **Důvěryhodný**, když má hosting doménu. Vydá ho třeba Let's Encrypt; je k tomu potřeba
-  program, který certifikát uloží jako soubory PEM (na Windows například win-acme). Stránka není
-  otevřená všem, proto se hodí ověření přes DNS, ne přes port 80. Cesty k souborům patří do
-  `nastaveni.bat`:
+- **Důvěryhodný**, když má hosting doménu. Vydá ho třeba Let's Encrypt. Na Linuxu to celé udělá
+  `certifikat.sh <doména>` z modulu (certbot; port 80 otevře jen na dobu vydání a obnovy,
+  certifikát obnovuje sám a server stránky po obnově pustí znovu). Na Windows je k tomu potřeba
+  program, který certifikát uloží jako soubory PEM (například win-acme), nejlépe s ověřením přes
+  DNS, a cesty k souborům patří do `nastaveni.bat`:
 
   ```
   set "HDW_WEB_CERT=C:\cesta\fullchain.pem"
@@ -300,14 +313,15 @@ herního serveru `account set password hdtest <nové> <nové>`), nebo ho smazat
   měsíce) je potřeba ho pustit znovu. Soukromý klíč nesmí do gitu. Kamarádi pak otevírají
   `https://<doména>:<port>/` bez varování.
 
-**Spuštění.** `Spustit databazi.bat`, `Spustit realm.bat`, `Spustit server.bat` a nakonec
-`Spustit web pro kamarady.bat`. Ten před startem vypíše, jaký certifikát a jaké povolené adresy
-použije. Servery běží v oknech přihlášeného uživatele: po restartu hostingu je potřeba pustit je
-znovu.
+**Spuštění.** Na Linuxu se služby pouštějí samy po startu počítače (`hd stav`, `hd spustit`).
+Na Windows `Spustit databazi.bat`, `Spustit realm.bat`, `Spustit server.bat` a nakonec
+`Spustit web pro kamarady.bat`; ten před startem vypíše, jaký certifikát a jaké povolené adresy
+použije. Servery tam běží v oknech přihlášeného uživatele: po restartu hostingu je potřeba
+pustit je znovu.
 
 **Co zkontrolovat napoprvé:** z počítače kamaráda otevřít adresu, přihlásit se a dojít do hry;
-v okně serveru stránky má být vidět přihlášení a řádek `zasoba: … souboru, … MB`. Z adresy,
-která povolená není, se stránka nesmí načíst vůbec.
+ve výpisu serveru stránky (`hd log web`) má být vidět přihlášení a řádek
+`zasoba: … souboru, … MB`. Z adresy, která povolená není, se stránka nesmí načíst vůbec.
 
 ## Jak zkoušet bez okna
 
