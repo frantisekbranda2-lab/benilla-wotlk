@@ -258,6 +258,16 @@ změřeno není. Grafickou kartu hosting nepotřebuje, hra se kreslí u hráče.
 odesílání: nový hráč stahuje 675 MB, z toho 540 MB na pozadí za hry. Seznam zásoby
 (`web/zasoba.txt`) kopíruje ke stránce `hd aktualizovat`.
 
+**Nový klient na hosting.** Po změně programu klienta se stránka sestaví na Windows
+(`web/build.sh play web/dist-hraci`) a složka se nahraje na hosting místo staré. Server stránky se
+kvůli tomu pouštět znovu nemusí: soubory stránky čte z disku při každém dotazu a prohlížeč pozná
+nového klienta podle času změny a velikosti souboru, takže si ho hráč při příštím otevření
+stránky stáhne sám (19 MB). Rozehranou hru to nepřeruší, ta běží s klientem, kterého už prohlížeč
+načetl. Složka se nahrává vedle staré a přejmenuje se až hotová, aby hráč nedostal půlku starého
+a půlku nového sestavení; stará zůstane jako záloha. Příkazy jsou v
+`tools/prostredi/linux/CTI_ME.md` modulu (část Nahrání nového klienta pro prohlížeč). Vyzkoušeno
+7. 12. 2026: nahrání trvalo minutu, zkušební účet potom dostal nového klienta a prošel do hry.
+
 **Co tam musí být:**
 
 - Přeložený herní server s modulem, databáze, mapy serveru a `benilla-wotlk-web` s přeloženým
@@ -350,6 +360,7 @@ Další přepínače (čas za zavináčem je sekunda od otevření stránky, př
 | `--js "výraz@20"` | vyhodnotí výraz JavaScriptu na stránce a výsledek zapíše do logu |
 | `--skryj 40,115` | od 40. do 115. sekundy je v popředí jiná záložka, stránka je skrytá |
 | `--sirka`, `--vyska` | velikost okna |
+| `--velikost 2560x1080@20` | ve 20. sekundě změní velikost okna, jako když ho hráč roztáhne (lze opakovat) |
 | `--profil <složka>` | profil prohlížeče; výchozí je `%TEMP%\hd-web-zkouska-profil` |
 | `--rychlost 20` | zpomalí stahování na 20 Mbit/s (odesílání na čtvrtinu), jako přes internet |
 | `--odezva 30` | přidá ke každému dotazu HTTP 30 ms |
@@ -492,7 +503,15 @@ node web/zkouska.mjs --url https://hd.test:8443/ --profil <nová složka> --seku
   jednotek a vln), se stahují na pozadí, když už hra běží.
   - **Co se změnilo, pozná se podle značky:** u souboru z archivu je to otisk archivu, ze kterého
     je, u souboru Hero Defense z disku čas změny a velikost. Při dalším spuštění se stáhne jen to,
-    čemu se značka změnila, a staré kusy se smažou.
+    čemu se značka změnila, a staré kusy se smažou. Otisk se počítá z obsahu archivu, takže
+    restart serveru ani kopie složky `Data` jinam značky nemění. Po novém zmenšení klienta se
+    znovu stáhnou všechny soubory z archivů, které se změnily (z největšího, `common.MPQ`, je
+    čtvrtina zásoby); archiv se stejným výběrem souborů vyjde ze zmenšení stejný a nestahuje se
+    z něj nic. Rozpis po archivech je v `tools/klient/CTI_ME.md` modulu serveru.
+  - **Zásoba patří k prohlížeči, ne k účtu.** V jiném prohlížeči nebo profilu, v anonymním okně
+    a po smazání dat stránek se stáhne celá znovu. Co si který hráč stáhl, píše server stránky do
+    výpisu (`zasoba: … z … souboru, … MB`): 7. 12. 2026 na hostingu první spuštění 360 MB, druhé
+    o deset minut později 23 MB, v anonymním okně znovu všechno.
   - **Seznam** je `web/zasoba.txt` (jména souborů, nad čarou `---` ty před startem, pod ní ty na
     pozadí); `web/build.sh` ho kopíruje ke stránce a server ho čte při startu. Jsou v něm jen
     jména, žádná data.
@@ -535,6 +554,22 @@ node web/zkouska.mjs --url https://hd.test:8443/ --profil <nová složka> --seku
   potom (stejně jako wenilla); soubor je společný i pro Windows.
 - **Čas.** `std::time::Instant` v prohlížeči spadne, všude je `web_time::Instant` (na Windows je
   to tentýž typ).
+- **Velikost okna.** Plátno klienta vyplní celou stránku a mění se s oknem prohlížeče. To je
+  skoro vždy širší než 16:9, protože lišty prohlížeče uberou výšku: na monitoru 1920×1080 zbude
+  asi 1917×915. Každá obrazovka přes celé okno se proto zkouší i v takovém okně a se změnou
+  velikosti za běhu (`--velikost` v `web/zkouska.mjs`). Rozhraní ve hře se přizpůsobuje samo.
+  - **Načítací obrazovka Hero Defense** (`hero_defense/loading.rs`, funkce `place`): do okna se
+    vždy vejde celá výška obrázku a jeho střední část s postavami, jmenovkami a ukazatelem
+    průběhu (`SAFE_X`). V okně 4:3 až 16:9 tak obrázek vyplní okno a oříznou se jen kraje krajiny;
+    v širším nebo vyšším okně se zmenší a zbytek vyplní jeho rozmazaná ztmavená kopie (zmenšenina
+    192 px, kterou klient rozmaže při startu). Výplň ukazatele se počítá ze stejného měřítka.
+    Do changelogu 35 obrázek okno vyplnil vždy a v okně prohlížeče mu chyběla hlava rytíře
+    a ukazatel.
+  - **Menu** drží panely v poměru nejvýš 16:9 jako původní WoW. To ale pruhy po stranách počítá
+    jen při spuštění, takže po roztažení okna nebo přepnutí na celou obrazovku menu nesedělo
+    a panely se překrývaly. Menu Hero Defense (`glue/HeroDefenseGlue/HdCommon.lua` v modulu
+    serveru) pruhy přepočítává při každé změně velikosti a pozadí výběru hrdiny přes ně
+    roztahuje. Přihlašovací obrazovka a tvorba hrdiny mají pruhy černé.
 - **Co v prohlížeči neběží:** schránka a zápis souborů na disk (`FrameXML.log`, snímky obrazovky).
   Okno je vždy v režimu okna, velikost určuje stránka. Tlačítko „LAN hra“ v menu na stránce nic
   nezmění: adresu herního serveru určuje server stránky.

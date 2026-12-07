@@ -6,6 +6,8 @@
 //
 // Volitelne: --chrome <cesta k chrome.exe>, --profil <slozka profilu>, --sirka 1280 --vyska 800,
 // --snimky 10,20,30 (dalsi snimky v techto sekundach, soubory out-10.png, ...),
+// --velikost 2560x1080@20 (ve 20. sekunde zmeni velikost okna, jako kdyz ho hrac roztahne; lze
+// opakovat),
 // --klik x,y@s (klik mysi na souradnice v sekunde s; lze opakovat), --text "abc"@s (psani),
 // --klavesa Enter@s, --js "vyraz@s" (vyhodnoti vyraz JavaScriptu na strance a vysledek zapise do
 // logu, napr. --js "JSON.stringify(window.__benilla_audio)@20"), --drz KeyW,2@s (podrzi klavesu
@@ -69,6 +71,11 @@ const drzeni = argy('drz').map((t) => {
 const skryti = argy('skryj').map((t) => {
   const [od, az] = t.split(',').map(Number);
   return { od, az };
+});
+const velikosti = argy('velikost').map((t) => {
+  const [rozmer, s] = t.split('@');
+  const [w, h] = rozmer.split('x').map(Number);
+  return { w, h, s: Number(s) };
 });
 const prepinace = argy('prepinac');
 const rychlost = Number(arg('rychlost', '0'));
@@ -215,6 +222,10 @@ const uloz = async (soubor) => {
 
 const udalosti = [
   ...dalsi.map((s) => ({ s, f: () => uloz(snimek.replace(/\.png$/i, `-${s}.png`)) })),
+  ...velikosti.map((v) => ({ s: v.s, f: async () => {
+    await posli('Emulation.setDeviceMetricsOverride', { width: v.w, height: v.h, deviceScaleFactor: 1, mobile: false });
+    zapis(`${cas()} [zkouska] velikost okna ${v.w}x${v.h}`);
+  } })),
   ...kliky.map((k) => ({ s: k.s, f: async () => {
     for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
       await posli('Input.dispatchMouseEvent', { type, x: k.x, y: k.y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
