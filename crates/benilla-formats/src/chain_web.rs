@@ -180,6 +180,27 @@ impl Chain {
         }
     }
 
+    /// [`Chain::read`], ktere nezdrzi snimek (`crate::web::fetch_async`): pro ctecku souboru
+    /// `AssetServer`, ktera cekat umi. Vysledek i texty chyb jsou stejne.
+    pub async fn read_async(&self, name: &str) -> Result<Vec<u8>> {
+        crate::web::trace(name);
+        let key = key(name);
+        if self.known_presence(&key) == Some(false) {
+            return Err(anyhow!("file not in patch chain: {name}"));
+        }
+        match crate::web::fetch_async(&self.url_for(name)).await {
+            Ok(mut bytes) => {
+                locale::localize_dbc(name, &mut bytes, self.locale.index);
+                Ok(bytes)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                known().insert(key, false);
+                Err(anyhow!("file not in patch chain: {name}"))
+            }
+            Err(e) => Err(anyhow!("fetching {name} from web host: {e}")),
+        }
+    }
+
     /// Adresa, ze ktere by [`Chain::read`] cetl `name`, nebo `None`, kdyz soubor podle seznamu
     /// neni. Pro volajiciho, ktery nesmi zdrzet snimek a stahne si soubor sam asynchronne
     /// (`sound::web_load`). Pozor: takto stazene DBC nema prepsany jazykovy sloupec.

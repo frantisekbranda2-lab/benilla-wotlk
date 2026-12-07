@@ -33,6 +33,11 @@
   #pozadi { position: fixed; left: 10px; bottom: 8px; color: #c8b27a; font: 12px/1.4 Georgia, serif;
             opacity: .8; pointer-events: none; text-shadow: 0 0 3px #000, 0 0 3px #000; }
   #pozadi[hidden] { display: none; }
+  /* Ukazatel snimku a odezvy: v pruhu pod panely hry vpravo dole, kliknuti jim prochazi. */
+  #mereni { position: fixed; right: 8px; bottom: 1px; color: #c8b27a; font: 11px/13px Verdana, Arial, sans-serif;
+            opacity: .7; pointer-events: none; white-space: nowrap; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+  #mereni[hidden] { display: none; }
+  #mereni .zasek { color: #f0a050; }
 </style>
 <!-- Lua v klientu je prelozena proti WASI; par funkci, ktere z nej vola, dodava wasi_stubs.js. -->
 <script type="importmap">{"imports":{"wasi_snapshot_preview1":"./wasi_stubs.js"}}</script>
@@ -52,11 +57,59 @@
       });
       return m;
     };
+    // Preklad shaderu mimo snimek. `createRenderPipeline` odpovi hned, ale prohlizec pipeline
+    // preklada v poradi ostatnich prikazu grafiky: snimek, ktery poprve kresli novou variantu
+    // shaderu (nova vlna, nove kouzlo), se ukaze az po prekladu a hra se na desitky az stovky
+    // milisekund zasekne. `createRenderPipelineAsync` preklada vedle a snimky bezi dal; wgpu ho
+    // ale volat neumi. Klient si proto rekne o listek (`zacni`) a hned nato zavola
+    // `createRenderPipeline`: to tady preklad jen spusti a vrati nahradni objekt. Az preklad
+    // skonci (`listek.slib`), klient ohlasi `vezmi` a pristi volani vrati hotovou pipeline; kdyz
+    // preklad selhal, vytvori se puvodni cestou a chybu ohlasi prohlizec jako driv. Do te doby
+    // klient veci s touto variantou nekresli (objevi se o par snimku pozdeji), stejne jako
+    // na Windows. Protejsek: `web_async` v `third_party/bevy_render` (`pipeline_cache.rs`).
+    // `?shadery=0` v adrese to vypne (puvodni chovani, pro porovnani). Pro zkousky a hledani
+    // chyb: `window.__benilla_pipeline.stav` (kolik prekladu zacalo, dobehlo a selhalo).
+    if (GPUDevice.prototype.createRenderPipelineAsync
+        && new URLSearchParams(location.search).get('shadery') !== '0') {
+      const puvodni = GPUDevice.prototype.createRenderPipeline;
+      const stav = { spusteno: 0, hotovo: 0, selhalo: 0 };
+      let rezim = null;
+      window.__benilla_pipeline = {
+        stav,
+        zacni() {
+          const listek = {};
+          rezim = { zacni: listek };
+          return listek;
+        },
+        vezmi(listek) { rezim = { vezmi: listek }; },
+      };
+      GPUDevice.prototype.createRenderPipeline = function (desc) {
+        const r = rezim;
+        rezim = null;
+        if (r && r.zacni) {
+          const listek = r.zacni;
+          stav.spusteno += 1;
+          try {
+            listek.slib = this.createRenderPipelineAsync(desc).then(
+              (pipeline) => { listek.pipeline = pipeline; stav.hotovo += 1; },
+              () => { stav.selhalo += 1; },
+            );
+          } catch (e) {
+            // Stejnou chybu ohlasi volani puvodni cestou.
+            stav.selhalo += 1;
+          }
+          return {};
+        }
+        if (r && r.vezmi && r.vezmi.pipeline) return r.vezmi.pipeline;
+        return puvodni.call(this, desc);
+      };
+    }
   }
 </script>
 <canvas id="benilla" tabindex="0"></canvas>
 <div id="stav">Načítám Hero Defense…</div>
 <div id="pozadi" hidden></div>
+<div id="mereni" hidden></div>
 <!-- Prihlaseni pro kamarady. Ukaze se jen na serveru s prihlasenim (`/api/session` rekne `auth`).
      Skutecny formular se jmeny poli `username` a `password`, aby ho umel vyplnit spravce hesel. -->
 <div id="prihlaseni" hidden>
@@ -83,12 +136,60 @@
     // jmena realmu klient po prvnim prihlaseni ukaze vyber realmu WoW misto vyberu hrdiny.
     hd_config: 'SET movie "0"\nSET realmName "AzerothCore"\n',
   };
+  // Ukazatel v rohu: snimky za sekundu, odezva serveru a posledni zasek. Snimky pocita stranka
+  // sama (`requestAnimationFrame`), takze ukazuje to, co hrac opravdu vidi, i kdyz klient stoji.
+  // Odezvu hlasi klient do `window.__benilla_ping_ms` (`ui_net.rs`): posledni zmerena odpoved
+  // herniho serveru na ping, ktery klient posila jednou za 30 s; `null`, dokud zadna neprisla.
+  // Zasek je nejdelsi snimek nad 100 ms a je videt 6 s. `?mereni=0` v adrese ukazatel vypne.
+  function ukazatelSnimku() {
+    const prvek = document.getElementById('mereni');
+    if (!prvek || !prvek.hidden) return;
+    if (new URLSearchParams(location.search).get('mereni') === '0') return;
+    prvek.hidden = false;
+    const cisla = document.createTextNode('');
+    const zasekText = document.createElement('span');
+    zasekText.className = 'zasek';
+    prvek.append(cisla, zasekText);
+    let posledni = 0;
+    let od = 0;
+    let snimku = 0;
+    let zasek = 0;
+    let zasekDo = 0;
+    const krok = (t) => {
+      if (posledni) {
+        const d = t - posledni;
+        if (d > 100 && d > zasek) {
+          zasek = d;
+          zasekDo = t + 6000;
+        }
+      } else {
+        od = t;
+        snimku = 0;
+      }
+      posledni = t;
+      snimku += 1;
+      if (t - od >= 500) {
+        const fps = Math.round(((snimku - 1) * 1000) / (t - od));
+        const ping = window.__benilla_ping_ms;
+        cisla.nodeValue = `${fps} fps` + (typeof ping === 'number' ? ` · ${ping} ms` : '');
+        if (t > zasekDo) zasek = 0;
+        zasekText.textContent = zasek ? ` · zásek ${Math.round(zasek)} ms` : '';
+        od = t;
+        snimku = 1;
+      }
+      requestAnimationFrame(krok);
+    };
+    // Skryta zalozka snimky nedostava: po navratu se nepocita cela doba pryc jako jeden zasek.
+    document.addEventListener('visibilitychange', () => { posledni = 0; });
+    requestAnimationFrame(krok);
+  }
   // Klient hlasi, kdy dobehl start a kdy je videt prvni obrazovka (`webprogress.rs`).
   window.__benilla_progress = (faze) => {
     const stav = document.getElementById('stav');
     if (faze === 'startup' && stav) stav.textContent = 'Připravuji menu…';
     if (faze === 'ready') {
       if (stav) stav.remove();
+      ukazatelSnimku();
       // Klient si nastaveni precetl pri startu; jmeno a heslo z formulare uz na strance byt nemusi.
       delete window.__benilla_env.user;
       delete window.__benilla_env.pass;

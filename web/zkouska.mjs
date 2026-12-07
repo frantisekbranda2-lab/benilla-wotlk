@@ -9,6 +9,12 @@
 // --velikost 2560x1080@20 (ve 20. sekunde zmeni velikost okna, jako kdyz ho hrac roztahne; lze
 // opakovat),
 // --klik x,y@s (klik mysi na souradnice v sekunde s; lze opakovat), --text "abc"@s (psani),
+// --text-soubor heslo.txt@s (napise prvni radek souboru; heslo tak neni v prikazove radce a do
+// logu jde u psani vzdy jen pocet znaku),
+// --cekej "text@s" (v sekunde s pocka, az konzole stranky vypise radek s timto textem, treba
+// "net: in world as"; kdyz uz ho vypsala, neceka. O dobu cekani posune vsechny dalsi kroky i konec
+// zkousky, takze scenar nezavisi na tom, jak dlouho se stranka stahuje. Nejdyl ceka
+// --cekej-nejdyl sekund, vychozi 180; casy v prepinacich zustavaji jmenovite),
 // --klavesa Enter@s, --js "vyraz@s" (vyhodnoti vyraz JavaScriptu na strance a vysledek zapise do
 // logu, napr. --js "JSON.stringify(window.__benilla_audio)@20"), --drz KeyW,2@s (podrzi klavesu
 // s kodem KeyW dve sekundy, treba chuze dopredu), --skryj od,do (od sekundy `od` do sekundy `do`
@@ -20,6 +26,12 @@
 // .cpuprofile a do logu vypise, ve kterych funkcich klienta cas mizi),
 // --fps 60,80 (od 60. do 80. sekundy meri casy mezi snimky stranky a do logu zapise pocet snimku
 // za sekundu, median a nejdelsi snimek; lze opakovat, useky se nesmi prekryvat),
+// --zaseky 84,244 (od 84. do 244. sekundy hleda zaseky: snimky delsi nez 50 ms, jiny prah jako
+// treti cislo, --zaseky 84,244,100. U kazdeho vypise, kdy byl, jak dlouho trval, kolik z toho
+// stranka pracovala a ve kterych funkcich klienta; nakonec soucet pres vsechny zaseky. Zasek
+// s malou praci znamena, ze stranka cekala na prohlizec, typicky na preklad shaderu. Profil se
+// ulozi vedle logu jako .zaseky.cpuprofile. Nejde ve stejnem useku jako --cpu. Snimky stranky
+// behem porizovani snimku obrazovky (--snimky) se nepocitaji: foceni samo stranku zdrzi),
 // --prepinac "<prepinac Chrome>" (lze opakovat; treba --prepinac "--host-resolver-rules=MAP
 // hd.test 127.0.0.1" pro jmeno, ktere vede na tento pocitac, nebo
 // --prepinac "--ignore-certificate-errors-spki-list=<otisk klice>", po kterem Chrome bere vlastni
@@ -30,7 +42,7 @@
 // Rozsirena nastaveni a odkaz Pokracovat na web. Prihlaseni: kliknout do pole a psat, nebo --js,
 // ktery formular vyplni a odesle.
 import { spawn } from 'node:child_process';
-import { writeFileSync, mkdirSync, appendFileSync } from 'node:fs';
+import { writeFileSync, mkdirSync, appendFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 
@@ -59,6 +71,15 @@ const texty = argy('text').map((t) => {
   const i = t.lastIndexOf('@');
   return { text: t.slice(0, i), s: Number(t.slice(i + 1)) };
 });
+for (const t of argy('text-soubor')) {
+  const i = t.lastIndexOf('@');
+  // Prvni radek souboru, bez znacky BOM a konce radku. Windows PowerShell zapisuje presmerovany
+  // vystup (`>`) v UTF-16.
+  const bajty = readFileSync(t.slice(0, i));
+  const utf16 = bajty[0] === 0xff && bajty[1] === 0xfe;
+  const radek = bajty.toString(utf16 ? 'utf16le' : 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/)[0].trim();
+  texty.push({ text: radek, s: Number(t.slice(i + 1)) });
+}
 const klavesy = argy('klavesa').map((t) => {
   const i = t.lastIndexOf('@');
   return { key: t.slice(0, i), s: Number(t.slice(i + 1)) };
@@ -81,10 +102,18 @@ const prepinace = argy('prepinac');
 const rychlost = Number(arg('rychlost', '0'));
 const odezva = Number(arg('odezva', '0'));
 const cpu = arg('cpu', '');
+const zaseky = arg('zaseky', '');
 const mereniSnimku = argy('fps').map((t) => {
   const [od, az] = t.split(',').map(Number);
   return { od, az };
 });
+// Cekani na radek konzole stranky (--cekej) a o kolik uz se kvuli nim posunuly dalsi kroky.
+const cekani = argy('cekej').map((t) => {
+  const i = t.lastIndexOf('@');
+  return { text: t.slice(0, i), s: Number(t.slice(i + 1)), videno: false, hotovo: null };
+});
+const cekejNejdyl = Number(arg('cekej-nejdyl', '180'));
+let zdrzeni = 0;
 const vyrazy = argy('js').map((t) => {
   const i = t.lastIndexOf('@');
   return { vyraz: t.slice(0, i), s: Number(t.slice(i + 1)) };
@@ -166,7 +195,14 @@ ws.onmessage = (e) => {
     let casti = p.args.map(hodnota);
     const styly = typeof casti[0] === 'string' ? (casti[0].match(/%c/g) || []).length : 0;
     if (styly > 0) casti = [casti[0].replace(/%c/g, ''), ...casti.slice(1 + styly)];
-    zapis(`${cas()} [${p.type}] ${casti.join(' ')}`);
+    const radek = casti.join(' ');
+    for (const c of cekani) {
+      if (!c.videno && radek.includes(c.text)) {
+        c.videno = true;
+        if (c.hotovo) c.hotovo();
+      }
+    }
+    zapis(`${cas()} [${p.type}] ${radek}`);
   } else if (m.method === 'Runtime.exceptionThrown') {
     const d = p.exceptionDetails;
     zapis(`${cas()} [VYJIMKA] ${d.text} ${d.exception ? (d.exception.description || '') : ''} (${d.url || ''}:${d.lineNumber})`);
@@ -210,7 +246,20 @@ await posli('Emulation.setDeviceMetricsOverride', { width: sirka, height: vyska,
 try { await posli('Emulation.setFocusEmulationEnabled', { enabled: true }); } catch {}
 await posli('Page.navigate', { url });
 
+// Kdy se porizovaly snimky obrazovky, v hodinach stranky (performance.now). Porizeni snimku
+// zamestna prohlizec: stranka, ktera v tu chvili synchronne cte soubor ze zasoby, na nej ceka
+// stovky milisekund. Mereni zaseku proto snimky stranky v techto chvilich nepocita.
+const fotoCasy = [];
+const hodinyStranky = async () => {
+  try {
+    const r = await posli('Runtime.evaluate', { expression: 'performance.now()', returnByValue: true });
+    return typeof r.result.value === 'number' ? r.result.value : null;
+  } catch {
+    return null;
+  }
+};
 const uloz = async (soubor) => {
+  const od = await hodinyStranky();
   try {
     const { data } = await posli('Page.captureScreenshot', { format: 'png' });
     writeFileSync(soubor, Buffer.from(data, 'base64'));
@@ -218,9 +267,23 @@ const uloz = async (soubor) => {
   } catch (e) {
     zapis(`${cas()} [zkouska] snimek selhal: ${e.message}`);
   }
+  const az = await hodinyStranky();
+  if (od !== null && az !== null) fotoCasy.push([od, az]);
 };
 
 const udalosti = [
+  // Cekani jsou v seznamu prvni: pri stejnem case probehnou pred ostatnimi kroky.
+  ...cekani.map((c) => ({ s: c.s, f: async () => {
+    if (c.videno) {
+      zapis(`${cas()} [zkouska] cekani na "${c.text}": uz bylo`);
+      return;
+    }
+    const od = Date.now();
+    await Promise.race([new Promise((ok) => { c.hotovo = ok; }), cekej(cekejNejdyl * 1000)]);
+    zdrzeni += Date.now() - od;
+    zapis(`${cas()} [zkouska] cekani na "${c.text}": ${c.videno ? 'dockal se' : 'NEDOCKAL SE'} po ${((Date.now() - od) / 1000).toFixed(1)} s, `
+      + `dalsi kroky jsou posunute o ${(zdrzeni / 1000).toFixed(1)} s`);
+  } })),
   ...dalsi.map((s) => ({ s, f: () => uloz(snimek.replace(/\.png$/i, `-${s}.png`)) })),
   ...velikosti.map((v) => ({ s: v.s, f: async () => {
     await posli('Emulation.setDeviceMetricsOverride', { width: v.w, height: v.h, deviceScaleFactor: 1, mobile: false });
@@ -359,6 +422,134 @@ const udalosti = [
       } },
     ];
   })() : []),
+  ...(zaseky ? (() => {
+    // Zaseky: snimky delsi nez prah a co v nich hlavni vlakno delalo. Stranka si zapisuje casy
+    // snimku, Chrome k tomu profil procesoru; obe casove osy spoji znacka (funkce `__hd_znacka`,
+    // ktera par milisekund pocita a vrati svuj cas na strance, v profilu je videt podle jmena).
+    const [od, az, prahArg] = zaseky.split(',').map(Number);
+    const prah = prahArg || 50;
+    const znacka = `(function __hd_znacka() { const a = performance.now(); let x = 0; while (performance.now() - a < 6) x += 1; return JSON.stringify([a, performance.now(), performance.timeOrigin]); })()`;
+    const vyhodnot = async (vyraz) => JSON.parse(hodnota((await posli('Runtime.evaluate', { expression: vyraz, returnByValue: true })).result));
+    const sber = `(() => { const d = window.__zkouska_casy = []; const f = (t) => { if (window.__zkouska_casy !== d) return; d.push(t); requestAnimationFrame(f); }; requestAnimationFrame(f); return '[]'; })()`;
+    const cti = `(() => { const d = window.__zkouska_casy || []; window.__zkouska_casy = null; return JSON.stringify(d); })()`;
+    let z1 = null;
+    return [
+      { s: od, f: async () => {
+        await posli('Profiler.enable');
+        await posli('Profiler.setSamplingInterval', { interval: 500 });
+        await posli('Profiler.start');
+        await vyhodnot(sber);
+        z1 = await vyhodnot(znacka);
+        zapis(`${cas()} [zkouska] zaseky: mereni bezi (snimky nad ${prah} ms)`);
+      } },
+      { s: az, f: async () => {
+        const z2 = await vyhodnot(znacka);
+        const casy = await vyhodnot(cti);
+        const { profile } = await posli('Profiler.stop');
+        const soubor = log.replace(/\.log$/i, '') + '.zaseky.cpuprofile';
+        writeFileSync(soubor, JSON.stringify(profile));
+        const uzly = new Map(profile.nodes.map((n) => [n.id, n]));
+        const rodic = new Map();
+        for (const n of profile.nodes) for (const d of n.children || []) rodic.set(d, n.id);
+        const jmenoUzlu = (k) => uzly.get(k).callFrame.functionName || '(bez jmena)';
+        const zasobniky = new Map();
+        const zasobnik = (uzel) => {
+          let z = zasobniky.get(uzel);
+          if (!z) {
+            z = [];
+            for (let k = uzel; k !== undefined; k = rodic.get(k)) z.push(jmenoUzlu(k));
+            z = [...new Set(z)];
+            zasobniky.set(uzel, z);
+          }
+          return z;
+        };
+        const n = profile.samples.length;
+        const ts = new Float64Array(n + 1);
+        let t = profile.startTime;
+        for (let i = 0; i < n; i++) { t += profile.timeDeltas[i] || 0; ts[i] = t; }
+        ts[n] = profile.endTime || t;
+        // Posun mezi casem profilu (mikrosekundy) a casem stranky (milisekundy) z obou znacek.
+        // Vzorky znacky tvori dva shluky: prvni na zacatku mereni, druhy na konci.
+        const seZnackou = [];
+        for (let i = 0; i < n; i++) if (zasobnik(profile.samples[i]).includes('__hd_znacka')) seZnackou.push(i);
+        const posuny = [];
+        if (seZnackou.length && z1) {
+          posuny.push(ts[seZnackou[0]] - z1[0] * 1000);
+          const druhy = seZnackou.find((i) => ts[i] > ts[seZnackou[0]] + 1e6);
+          if (druhy !== undefined) posuny.push(ts[druhy] - z2[0] * 1000);
+        }
+        if (!posuny.length) {
+          zapis(`${cas()} [zkouska] zaseky: znacka v profilu neni, casy nejdou spojit`);
+          return;
+        }
+        const posun = posuny[0];
+        const pocatek = z1[2];
+        const sekunda = (ms) => ((pocatek + ms - zacatek) / 1000).toFixed(1).padStart(6);
+        const zkrat = (j) => {
+          let s = j.replace(/\[[0-9a-f]{16}\]/g, '');
+          const i = s.indexOf('benilla_');
+          if (i > 12) s = '…' + s.slice(i);
+          return s.slice(0, 130);
+        };
+        const obal = /^(\(root\)|\(program\)|real$|js-to-wasm|wasm-to-js|<?winit|<?bevy_winit|<?bevy_app|<?wasm_bindgen|<?futures_lite|<?async_executor|<?async_task|<?core::|<?alloc::|<?std::|<?bevy_ecs|<?bevy_tasks)/;
+        const zajimave = (j) => j.includes('benilla_') || !obal.test(j.replace(/\[[0-9a-f]{16}\]/g, ''));
+        const hledej = (us) => {
+          let a = 0;
+          let b = n;
+          while (a < b) { const m = (a + b) >> 1; if (ts[m] < us) a = m + 1; else b = m; }
+          return a;
+        };
+        const vsechny = new Map();
+        const vsechnyVlastni = new Map();
+        let pocet = 0;
+        let soucet = 0;
+        let prace = 0;
+        const radky = [];
+        const priFoceni = [];
+        for (let i = 0; i + 1 < casy.length; i++) {
+          const d = casy[i + 1] - casy[i];
+          if (d < prah) continue;
+          if (fotoCasy.some(([a, b]) => casy[i] <= b + 30 && casy[i + 1] >= a - 30)) {
+            priFoceni.push(`  pri snimku obrazovky v ${sekunda(casy[i])} s: ${d.toFixed(0)} ms (nepocita se)`);
+            continue;
+          }
+          pocet += 1;
+          soucet += d;
+          const zac = casy[i] * 1000 + posun;
+          const kon = casy[i + 1] * 1000 + posun;
+          const celkem = new Map();
+          const vlastni = new Map();
+          let zabrano = 0;
+          for (let k = Math.max(0, hledej(zac) - 1); k < n && ts[k] < kon; k++) {
+            const us = Math.min(ts[k + 1], kon) - Math.max(ts[k], zac);
+            if (us <= 0) continue;
+            const z = zasobnik(profile.samples[k]);
+            if (z[0] === '(idle)') continue;
+            zabrano += us;
+            vlastni.set(z[0], (vlastni.get(z[0]) || 0) + us);
+            for (const j of z) celkem.set(j, (celkem.get(j) || 0) + us);
+          }
+          prace += zabrano;
+          for (const [j, us] of celkem) vsechny.set(j, (vsechny.get(j) || 0) + us);
+          for (const [j, us] of vlastni) vsechnyVlastni.set(j, (vsechnyVlastni.get(j) || 0) + us);
+          const nej = [...celkem.entries()].filter(([j]) => zajimave(j)).sort((a, b) => b[1] - a[1]).slice(0, 12)
+            .map(([j, us]) => `        ${(us / 1000).toFixed(0).padStart(5)} ms  ${zkrat(j)}`);
+          radky.push(`  v ${sekunda(casy[i])} s: ${d.toFixed(0)} ms (prace ${(zabrano / 1000).toFixed(0)} ms)\n${nej.join('\n')}`);
+        }
+        const doba = casy.length > 1 ? casy[casy.length - 1] - casy[0] : 0;
+        zapis(`${cas()} [zkouska] zaseky ${od}-${az} s: ${pocet} snimku nad ${prah} ms, dohromady ${(soucet / 1000).toFixed(1)} s z ${(doba / 1000).toFixed(1)} s `
+          + `(${casy.length} snimku, rozdil znacek ${posuny.length > 1 ? ((posuny[1] - posuny[0]) / 1000).toFixed(1) : '?'} ms)`
+          + `${priFoceni.length ? `; dalsich ${priFoceni.length} pri snimku obrazovky zkousky se nepocita` : ''}; profil ${soubor}`);
+        if (priFoceni.length) zapis(priFoceni.join('\n'));
+        if (!pocet) return;
+        zapis(radky.join('\n'));
+        const prehled = (mapa, kolik, filtr) => [...mapa.entries()].filter(([j]) => filtr(j)).sort((a, b) => b[1] - a[1]).slice(0, kolik)
+          .map(([j, us]) => `${(us / 1000).toFixed(0).padStart(7)} ms ${(100 * us / prace).toFixed(1).padStart(5)} %  ${zkrat(j)}`).join('\n');
+        zapis(`${cas()} [zkouska] zaseky: prace ve vsech zasecich ${(prace / 1000).toFixed(0)} ms, funkce i to, co volaji:\n${prehled(vsechny, 40, zajimave)}`);
+        zapis(`${cas()} [zkouska] zaseky: vlastni cas funkci:\n${prehled(vsechnyVlastni, 25, () => true)}`);
+      } },
+    ];
+  })() : []),
   ...vyrazy.map((v) => ({ s: v.s, f: async () => {
     try {
       const r = await posli('Runtime.evaluate', { expression: v.vyraz, awaitPromise: true, returnByValue: true });
@@ -371,11 +562,11 @@ const udalosti = [
 ].sort((a, b) => a.s - b.s);
 
 for (const u of udalosti) {
-  const zbyva = u.s * 1000 - (Date.now() - zacatek);
+  const zbyva = u.s * 1000 + zdrzeni - (Date.now() - zacatek);
   if (zbyva > 0) await cekej(zbyva);
   await u.f();
 }
-const zbyva = sekund * 1000 - (Date.now() - zacatek);
+const zbyva = sekund * 1000 + zdrzeni - (Date.now() - zacatek);
 if (zbyva > 0) await cekej(zbyva);
 try {
   const gpu = await posli('Runtime.evaluate', { expression: `(async () => { if (!navigator.gpu) return 'navigator.gpu chybi'; const a = await navigator.gpu.requestAdapter(); if (!a) return 'zadny adapter'; const i = a.info || {}; return 'adapter: ' + (i.vendor || '?') + ' ' + (i.architecture || '') + ' ' + (i.description || ''); })()`, awaitPromise: true, returnByValue: true });

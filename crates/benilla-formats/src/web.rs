@@ -10,6 +10,7 @@
 //!
 //! web_client: [`fetch_sync`] a [`exists_sync`] se nejdriv ptaji zasoby stranky (`web/zasoba.js`),
 //! ktera drzi soubory hry v prohlizeci; server dostane jen dotazy na to, co zasoba nezna.
+//! [`fetch_async`] je totez bez cekani uvnitr snimku, pro cteni pres `AssetServer`.
 
 /// Percent-encode `name` exactly like JavaScript's `encodeURIComponent`: the unreserved set is
 /// `A-Za-z0-9-_.!~*'()`; every other byte, including `\` (chain names are internally
@@ -266,6 +267,32 @@ mod wasm {
         }
     }
 
+    /// web_client: [`fetch_sync`], ktere nezdrzi snimek, pro volajiciho, ktery cekat umi (ctecka
+    /// souboru pro `AssetServer`, `benilla-assets`). Stranka (`web/zasoba.js`,
+    /// `window.__benilla_zasoba_cti`) vrati slib: bajty souboru ze zasoby, nebo ze serveru, kdyz
+    /// ho zasoba nezna, a `null`, kdyz soubor neni. Cteni z disku prohlizece i ze site pak bezi
+    /// vedle a klient mezitim kresli dal. Stranka bez tohoto haku: blokujici cesta jako driv.
+    pub async fn fetch_async(url: &str) -> std::io::Result<Vec<u8>> {
+        use wasm_bindgen::JsCast;
+        let Ok(reading) = ask_page("__benilla_zasoba_cti", url).dyn_into::<js_sys::Promise>()
+        else {
+            return fetch_sync(url);
+        };
+        let read = js_sys::futures::JsFuture::from(reading)
+            .await
+            .map_err(js_err)?;
+        if read.is_null() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                url.to_string(),
+            ));
+        }
+        let buffer = read
+            .dyn_into::<js_sys::ArrayBuffer>()
+            .map_err(|_| std::io::Error::other(format!("{url}: stranka nevratila bajty")))?;
+        Ok(js_sys::Uint8Array::new(&buffer).to_vec())
+    }
+
     /// A blocking `HEAD` request: does the web host have this name? No body to decode, so no mime
     /// override is needed — just the status line.
     ///
@@ -292,4 +319,4 @@ mod wasm {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub use wasm::{data_base, exists_sync, fetch_sync, trace};
+pub use wasm::{data_base, exists_sync, fetch_async, fetch_sync, trace};

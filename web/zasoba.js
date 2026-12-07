@@ -9,6 +9,7 @@
 //   kdyz soubor neni, `undefined`, kdyz o nem zasoba nevi (klient se pak zepta serveru). Klient
 //   cte synchronne (`XMLHttpRequest`), a adresa blobu je jedina cesta, kterou to jde z disku.
 // - `window.__benilla_zasoba_ma(adresa)`: `true`, `false`, nebo `undefined`.
+// - `window.__benilla_zasoba_cti(adresa)`: slib s bajty souboru pro cteni, ktere umi cekat.
 // - `window.fetch` pro dotazy, ktere klient posila sam (modely Hero Defense pres ctecku bevy).
 //
 // IndexedDB je tu misto mezipameti prohlizece: ta u stranky otevrene pres varovani o certifikatu
@@ -117,6 +118,37 @@ function hacky() {
     stav.chyba = 'vadny kus: ' + k;
     if (db && z.kus !== null) smazKusy([z.kus]).catch(() => {});
   };
+  // Cteni, ktere nezdrzi snimek: slib s bajty souboru (`ArrayBuffer`), nebo `null`, kdyz soubor
+  // neni. Ze zasoby, a co zasoba nezna, ze serveru. Klient tak cte soubory pro `AssetServer`
+  // (modely, textury): synchronni cteni vyse stoji snimek desitky milisekund na kazdy novy model.
+  // `?cteni=0` v adrese hak nezavede a klient cte po staru (pro porovnani).
+  if (new URLSearchParams(location.search).get('cteni') !== '0') {
+    window.__benilla_zasoba_cti = (adresa) => {
+      const zeSite = () => sitovyFetch(adresa).then((odpoved) => {
+        if (odpoved.status === 200) return odpoved.arrayBuffer();
+        if (odpoved.status === 404) return null;
+        throw new Error(`${adresa}: HTTP ${odpoved.status}`);
+      });
+      const k = klic(adresa);
+      if (k === null) return zeSite();
+      const z = mapa.get(k);
+      if (z) {
+        stav.zasahu += 1;
+        if (z.size === 0) return Promise.resolve(new ArrayBuffer(0));
+        // Ulozena kopie nejde precist: jeji kus pryc a soubor se vezme ze serveru.
+        return z.blob.slice(z.off, z.off + z.size).arrayBuffer().catch(() => {
+          window.__benilla_zasoba_vadny(adresa);
+          return zeSite();
+        });
+      }
+      if (chybi.has(k)) {
+        stav.zasahu_chybi += 1;
+        return Promise.resolve(null);
+      }
+      mimo(k);
+      return zeSite();
+    };
+  }
   window.fetch = (vstup, init) => {
     if (typeof vstup === 'string' && (!init || !init.method || init.method === 'GET')) {
       const k = klic(vstup);

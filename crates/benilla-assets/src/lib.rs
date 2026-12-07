@@ -77,13 +77,10 @@ pub const MPQ_SOURCE: &str = "mpq";
 /// A Bevy [`AssetReader`] over the MPQ patch chain; every clone shares the one open [`Chain`].
 #[derive(Clone)]
 pub struct MpqAssetReader {
-    // On `wasm32` this field is written (by `open`, so a caller building one behaves identically
-    // on both targets) but never read: `read` below talks to the web host directly with an async
-    // `fetch` rather than through `Chain`'s synchronous `XMLHttpRequest`, because `AssetReader` is
-    // already async everywhere Bevy calls it and blocking the main thread inside an `async fn`
-    // would be silly when it doesn't have to (`Chain::read`'s sync XHR exists for the ~60 call
-    // sites that read the chain synchronously off the main thread, which this isn't one of).
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    // On `wasm32` `read` below waits for the page (`Chain::read_async`) rather than going through
+    // `Chain`'s synchronous `XMLHttpRequest`: `AssetReader` is async everywhere Bevy calls it, and
+    // blocking the main thread inside an `async fn` stalls the frame (`Chain::read`'s sync XHR
+    // exists for the ~60 call sites that read the chain synchronously, which this isn't one of).
     chain: Arc<Chain>,
 }
 
@@ -107,9 +104,13 @@ impl AssetReader for MpqAssetReader {
         if !self.chain.contains(internal) {
             return Err(AssetReaderError::NotFound(path.to_path_buf()));
         }
-        let bytes = self
-            .chain
-            .read(internal)
+        // web_client: v prohlizeci cteni ceka na stranku a snimek mezitim bezi dal
+        // (`Chain::read_async`); blokujici cteni tu stalo desitky milisekund na kazdy novy model.
+        #[cfg(target_arch = "wasm32")]
+        let bytes = self.chain.read_async(internal).await;
+        #[cfg(not(target_arch = "wasm32"))]
+        let bytes = self.chain.read(internal);
+        let bytes = bytes
             .map_err(|e| AssetReaderError::Io(Arc::new(std::io::Error::other(format!("{e:#}")))))?;
         Ok(VecReader::new(bytes))
     }

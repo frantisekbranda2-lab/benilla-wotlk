@@ -387,6 +387,25 @@ impl PipelineCache {
             self.process_queue();
         }
 
+        // benilla: in the browser a pipeline in `Creating` waits on a promise of the page's, which
+        // only an idle main thread can settle, so blocking on its task would never return. The
+        // pipeline is built again the blocking way instead; the build in flight finishes unseen.
+        #[cfg(target_arch = "wasm32")]
+        if matches!(
+            self.pipelines[id.0].state,
+            CachedPipelineState::Creating(_)
+        ) {
+            if let PipelineDescriptor::RenderPipelineDescriptor(descriptor) =
+                &self.pipelines[id.0].descriptor
+            {
+                let descriptor = (**descriptor).clone();
+                let _inline = web_async::Inline::new();
+                let state = self.start_create_render_pipeline(id.0, descriptor);
+                self.pipelines[id.0].state = state;
+            }
+            return;
+        }
+
         let state = &mut self.pipelines[id.0].state;
         if let CachedPipelineState::Creating(task) = state {
             *state = match bevy_tasks::block_on(task) {
@@ -612,6 +631,19 @@ impl PipelineCache {
                         }),
                     cache: None,
                 };
+
+                // benilla: in the browser the page compiles the pipeline off the frame
+                // (`web_async`). The first call only hands wgpu's descriptor to the page, which
+                // starts `createRenderPipelineAsync` with it and answers with a stand-in; the
+                // call below then returns the pipeline the page holds ready.
+                #[cfg(target_arch = "wasm32")]
+                if let Some(ticket) = web_async::begin() {
+                    drop(device.create_render_pipeline(&descriptor));
+                    if let Some(compiling) = web_async::compiling(&ticket) {
+                        let _ = js_sys::futures::JsFuture::from(compiling).await;
+                    }
+                    web_async::take(&ticket);
+                }
 
                 Ok(Pipeline::RenderPipeline(
                     device.create_render_pipeline(&descriptor),
@@ -865,8 +897,8 @@ fn create_pipeline_task(
     }
 }
 
-#[cfg(any(
-    target_arch = "wasm32",
+#[cfg(all(
+    not(target_arch = "wasm32"),
     not(feature = "multi_threaded")
 ))]
 fn create_pipeline_task(
@@ -876,5 +908,103 @@ fn create_pipeline_task(
     match bevy_tasks::block_on(task) {
         Ok(pipeline) => CachedPipelineState::Ok(pipeline),
         Err(err) => CachedPipelineState::Err(err),
+    }
+}
+
+/// benilla: the browser's variant. The build runs as far as it can at once: all of it without the
+/// page's hook, and for a compute pipeline. A render pipeline the page compiles off the frame
+/// stops at the page's promise, and the rest runs as a task the browser wakes when the promise
+/// settles, so the pipeline is `Creating` meanwhile, as on native. No `Send` bound: a JS promise
+/// is not `Send`, and the browser build has one thread.
+#[cfg(target_arch = "wasm32")]
+fn create_pipeline_task(
+    task: impl Future<Output = Result<Pipeline, PipelineCacheError>> + 'static,
+    sync: bool,
+) -> CachedPipelineState {
+    let mut task = Box::pin(task);
+    let ready = {
+        let _inline = sync.then(web_async::Inline::new);
+        bevy_tasks::futures::check_ready(&mut task)
+    };
+    match ready {
+        Some(Ok(pipeline)) => CachedPipelineState::Ok(pipeline),
+        Some(Err(err)) => CachedPipelineState::Err(err),
+        None => CachedPipelineState::Creating(
+            bevy_tasks::AsyncComputeTaskPool::get_or_init(bevy_tasks::TaskPool::new).spawn(task),
+        ),
+    }
+}
+
+/// benilla: render pipelines compiled off the frame in the browser.
+///
+/// wgpu's WebGPU backend creates a render pipeline with `GPUDevice.createRenderPipeline`, which
+/// answers at once and leaves the compile to the browser's GPU process, in the order of the
+/// device's other commands: a frame that first draws a new shader variant is presented only after
+/// the compile, a stall of tens to hundreds of milliseconds with the page itself idle.
+/// `createRenderPipelineAsync` compiles beside the command stream instead, and wgpu has no call
+/// for it. The page (`web/index.html`, `window.__benilla_pipeline`) therefore wraps
+/// `createRenderPipeline`: armed by [`begin`], the next call starts the async compile with the
+/// descriptor wgpu built and returns a stand-in object; armed by [`take`], the next call returns
+/// the compiled pipeline, or creates it the blocking way if the compile failed, so the browser
+/// reports the error as ever. Without the page's object every call is the blocking one.
+#[cfg(target_arch = "wasm32")]
+mod web_async {
+    use core::cell::Cell;
+    use wasm_bindgen::{JsCast, JsValue};
+
+    std::thread_local! {
+        static INLINE: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// While one lives, [`begin`] answers `None`: pipelines are created the blocking way.
+    pub(super) struct Inline(bool);
+
+    impl Inline {
+        pub(super) fn new() -> Self {
+            Self(INLINE.replace(true))
+        }
+    }
+
+    impl Drop for Inline {
+        fn drop(&mut self) {
+            INLINE.set(self.0);
+        }
+    }
+
+    /// Calls a method of the page's `__benilla_pipeline` object.
+    fn call(method: &str, arg: Option<&JsValue>) -> Option<JsValue> {
+        let window = web_sys::window()?;
+        let hook = js_sys::Reflect::get(&window, &JsValue::from_str("__benilla_pipeline")).ok()?;
+        if !hook.is_object() {
+            return None;
+        }
+        let method = js_sys::Reflect::get(&hook, &JsValue::from_str(method)).ok()?;
+        let method = method.dyn_ref::<js_sys::Function>()?;
+        match arg {
+            Some(arg) => method.call1(&hook, arg).ok(),
+            None => method.call0(&hook).ok(),
+        }
+    }
+
+    /// Arms the page to start an async compile on the next `createRenderPipeline` call, and
+    /// returns the ticket the compile is filed under.
+    pub(super) fn begin() -> Option<JsValue> {
+        if INLINE.get() {
+            return None;
+        }
+        call("zacni", None).filter(JsValue::is_object)
+    }
+
+    /// The promise that settles when the ticket's compile ends, either way.
+    pub(super) fn compiling(ticket: &JsValue) -> Option<js_sys::Promise> {
+        js_sys::Reflect::get(ticket, &JsValue::from_str("slib"))
+            .ok()?
+            .dyn_into()
+            .ok()
+    }
+
+    /// Arms the page to return the ticket's pipeline from the next `createRenderPipeline` call.
+    pub(super) fn take(ticket: &JsValue) {
+        call("vezmi", Some(ticket));
     }
 }

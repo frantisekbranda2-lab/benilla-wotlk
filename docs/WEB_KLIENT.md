@@ -177,12 +177,12 @@ při startu upozorní; varování prohlížeče jde potvrdit i tak a nový certi
 certifikát pro jinou stránku.
 
 **Stahování.** Soubory hry si stránka stáhne najednou, v jednom zabaleném proudu, a uloží je do
-úložiště prohlížeče (zásoba, viz Jak to funguje). Nový hráč stáhne asi 675 MB: 115 MB souborů,
-bez kterých hra nezačne, 19 MB klienta a asi 540 MB na pozadí, když už hraje. Při dalším spuštění
+úložiště prohlížeče (zásoba, viz Jak to funguje). Nový hráč stáhne asi 830 MB: 115 MB souborů,
+bez kterých hra nezačne, 19 MB klienta a asi 695 MB na pozadí, když už hraje. Při dalším spuštění
 se stahuje jen to, co se na serveru změnilo, obvykle skoro nic. Funguje to i u kamaráda, který
 jen potvrdil varování prohlížeče; dřív takový hráč stahoval při každém spuštění všechno znovu,
 protože mu Chrome nic neukládal do mezipaměti. Instalovat certifikát kvůli tomu už není potřeba.
-V prohlížeči zásoba zabere asi 1,4 GB místa na disku.
+V prohlížeči zásoba zabere asi 1,7 GB místa na disku.
 
 Na pozadí se od 7. 12. 2026 stahuje skoro celý zmenšený klient (dřív 50 MB): dokud v zásobě byly
 jen soubory z několika zkušebních her, četl klient za hry zbytek po jednom a u každého souboru se
@@ -255,7 +255,7 @@ databáze 0,7 GB, server stránky 0,1 GB), takže 4 GB jsou na hraně. Herní se
 jednoho jádra, i když nikdo nehraje, a 70–78 % při zátěžové zkoušce `DEV;stress` (8 arén,
 896 věží, 280 nepřátel); tick mapy při ní zůstal na 10 ms. Osm skutečně připojených hráčů
 změřeno není. Grafickou kartu hosting nepotřebuje, hra se kreslí u hráče. Záleží na rychlosti
-odesílání: nový hráč stahuje 675 MB, z toho 540 MB na pozadí za hry. Seznam zásoby
+odesílání: nový hráč stahuje 830 MB, z toho 695 MB na pozadí za hry. Seznam zásoby
 (`web/zasoba.txt`) kopíruje ke stránce `hd aktualizovat`.
 
 **Nový klient na hosting.** Po změně programu klienta se stránka sestaví na Windows
@@ -344,6 +344,10 @@ ve výpisu serveru stránky (`hd log web`) má být vidět přihlášení a řá
 `web/zkouska.mjs` pustí skrytý Chrome, otevře stránku, zapíše konzoli, výjimky a chyby sítě do
 logu a uloží snímek. Potřebuje jen Node 24 a nainstalovaný Chrome.
 
+Celou hru odehraje a sama vyhodnotí regresní zkouška `node web/zkousky/hra.mjs`, která je nad
+tímto nástrojem postavená; její kroky, vyhodnocení a spuštění proti hostingu popisuje
+[WEB_ZKOUSKA.md](WEB_ZKOUSKA.md). Tady jsou přepínače nástroje samotného.
+
 ```
 node web/zkouska.mjs --url http://127.0.0.1:8090/ --sekund 30 --snimek ../snimky/web_login.png --log ../web_run.log
 ```
@@ -355,6 +359,8 @@ Další přepínače (čas za zavináčem je sekunda od otevření stránky, př
 | `--snimky 10,20` | snímky i v průběhu (`web_login-10.png`, `web_login-20.png`) |
 | `--klik 640,381@10` | kliknutí myší na souřadnice |
 | `--text "hdtest@12"` | napsání textu |
+| `--text-soubor heslo.txt@12` | napíše první řádek souboru: heslo tak není v příkazové řádce a do logu jde u psaní vždy jen počet znaků |
+| `--cekej "net: in world as@30"` | ve 30. sekundě počká, až konzole stránky vypíše řádek s tímto textem (když už ho vypsala, nečeká), a o dobu čekání posune všechny další kroky i konec zkoušky. Scénář tak nezávisí na tom, jak dlouho se stránka stahuje. Nejdéle čeká `--cekej-nejdyl` sekund (výchozí 180) |
 | `--klavesa Enter@14` | stisk klávesy |
 | `--drz KeyW,2@40` | podržení klávesy na 2 sekundy (chůze dopředu) |
 | `--js "výraz@20"` | vyhodnotí výraz JavaScriptu na stránce a výsledek zapíše do logu |
@@ -366,6 +372,7 @@ Další přepínače (čas za zavináčem je sekunda od otevření stránky, př
 | `--odezva 30` | přidá ke každému dotazu HTTP 30 ms |
 | `--cpu 60,80` | od 60. do 80. sekundy zaznamená profil procesoru stránky: soubor `.cpuprofile` vedle logu (otevře ho záložka Performance v nástrojích Chrome) a do logu přehled funkcí, ve kterých mizí čas |
 | `--fps 60,80` | od 60. do 80. sekundy měří časy mezi snímky stránky a do logu zapíše počet snímků za sekundu, medián a nejdelší snímek (lze opakovat, úseky se nesmí překrývat) |
+| `--zaseky 84,244` | od 84. do 244. sekundy hledá záseky: snímky delší než 50 ms (jiný práh jako třetí číslo, `--zaseky 84,244,100`). U každého vypíše, kdy byl, jak dlouho trval, kolik z toho stránka pracovala a ve kterých funkcích klienta; nakonec součet přes všechny záseky. Profil uloží vedle logu jako `.zaseky.cpuprofile`. Nejde ve stejném úseku jako `--cpu`. Snímky stránky během pořizování snímku obrazovky (`--snimky`) nepočítá, jen je vypíše |
 | `--prepinac "<přepínač>"` | další přepínač pro Chrome (lze opakovat) |
 
 Přihlášení bez psaní: adresa `http://127.0.0.1:8090/?user=hdtest&pass=hdtest&char=Hdvalecnik`
@@ -407,6 +414,21 @@ Na co si dát pozor:
   ze zásoby, `mimo` počet těch, pro které musel klient na server.
 - Měření snímků (`--fps`) ruší všechno, co na počítači zatěžuje grafickou kartu. Spolehlivější
   než počet snímků je čas procesoru na snímek z `--cpu`.
+- Výpis `--zaseky` má u každého záseku dvě čísla, například `167 ms (prace 14 ms)`. Když je
+  práce skoro celá doba záseku, zdržel se klient sám a pod řádkem jsou funkce, ve kterých to bylo
+  (čtení souboru, rozbor modelu). Když je práce malá, stránka čekala na prohlížeč: typicky na
+  překlad shaderu, který při tom klient ohlásí řádkem `pipeline compiled LIVE`.
+- Pořízení snímku obrazovky (`--snimky`) zaměstná prohlížeč. Když klient právě v tu chvíli
+  synchronně čte soubor ze zásoby, čeká na něj 90 až 320 ms (ve výpisu `createObjectURL` pod
+  `fetch_sync`). Hráč tohle nezažije, je to rušení měřením; `--zaseky` proto snímky stránky
+  během focení nepočítá a vypíše je zvlášť (`pri snimku obrazovky v 220.1 s: 317 ms`).
+- Opravy záseků jdou v adrese vypnout, aby šlo měřit s nimi a bez nich: `?shadery=0` vrátí
+  překlad shaderů uvnitř snímku, `?cteni=0` čtení souborů uvnitř snímku. Kolik překladů
+  shaderů běží, řekne `--js "JSON.stringify(window.__benilla_pipeline.stav)@60"` (`spusteno`,
+  `hotovo`, `selhalo`). `?mereni=0` schová ukazatel snímků v rohu.
+- Chrome si přeložené shadery pamatuje v profilu (`Default/DawnWebGPUCache`,
+  `GPUPersistentCache`). Zkouška hráče, který hraje poprvé, chce tyhle složky pryč, nebo nový
+  profil.
 - Stav zvuku vypíše `--js "JSON.stringify(window.__benilla_audio)@60"`: `state` má být `running`
   a `peak` nad nulou znamená, že do výstupu jde zvuk.
 - Zkušební účet `hdtest` má práva GM a takový účet herní server za nečinnost neodpojuje. Zkoušku
@@ -459,7 +481,11 @@ node web/zkouska.mjs --url https://hd.test:8443/ --profil <nová složka> --seku
   archivů MPQ čte ze serveru stránky: `GET /data/<jméno souboru>`, `HEAD` pro dotaz na existenci,
   `/data/__index` pro seznam jmen a `/data/__locale` pro jazyk instalace. Čte se synchronně
   (`XMLHttpRequest`), protože klient čte data uprostřed snímku na desítkách míst. Většinu souborů
-  ale klient ze serveru jednotlivě nečte, má je v zásobě (níže).
+  ale klient ze serveru jednotlivě nečte, má je v zásobě (níže). Výjimka je čtení modelů a textur
+  přes `AssetServer` (`MpqAssetReader` v `benilla-assets`): to čekat umí, a tak od changelogu 36
+  čte přes `Chain::read_async` a stránka mu soubor vrátí jako slib
+  (`window.__benilla_zasoba_cti` v `web/zasoba.js`, ze zásoby nebo ze serveru). Snímek mezitím
+  běží dál; synchronní čtení tu stálo desítky milisekund na každý nový model.
 - **Soubory Hero Defense** mimo archivy (modely, menu, addon) vydává server pod `/hd/assets`,
   `/hd/glue` a `/hd/Interface/AddOns`. Klient je čte přes `benilla_formats::web::read_loose`;
   jména porovnává server bez ohledu na velikost písmen. Seznam addonů a jejich souborů bere klient
@@ -552,6 +578,25 @@ node web/zkouska.mjs --url https://hd.test:8443/ --profil <nová složka> --seku
   vzorkování textury nesmí být uvnitř podmínky závislé na datech. Jediný neplatný shader přitom
   zahodí celý snímek a obrazovka zůstane černá. `static_gx.wgsl` proto vzorkuje vždy a vybírá až
   potom (stejně jako wenilla); soubor je společný i pro Windows.
+- **Překlad shaderů mimo snímek.** Každá kombinace shaderu a nastavení kreslení (pipeline) se
+  musí před prvním použitím přeložit. wgpu ji v prohlížeči vytváří voláním
+  `createRenderPipeline`, které odpoví hned, ale Chrome ji překládá v pořadí ostatních příkazů
+  grafiky: snímek, který ji poprvé použije, se ukáže až po překladu. Hra se tak zasekla na 55 až
+  178 ms pokaždé, když se objevilo něco, co se kreslí jinak než všechno dosud (nový druh
+  nepřítele, kouzlo, průhledný model). Stránka (`web/index.html`, `window.__benilla_pipeline`)
+  proto `createRenderPipeline` obaluje: první volání klienta překlad jen spustí přes
+  `createRenderPipelineAsync`, který běží vedle, a druhé si hotovou pipeline vyzvedne. Mezi tím
+  je pipeline ve stavu „vytváří se“ a klient věci, které ji potřebují, nekreslí; objeví se
+  o pár snímků později, stejně jako na Windows. Klientova část je záplata v
+  `third_party/bevy_render` (`pipeline_cache.rs`, popis v `BENILLA.md` vedle). Předehřátí při
+  načítání (`pipe_warm`) díky tomu stihne ukázat všech 3320 variant; dřív ho po 10 s ukončil
+  časový limit dřív, než se na všechny dostalo.
+- **Ukazatel snímků a odezvy** je vpravo dole pod panely hry (`#mereni` ve `web/index.html`):
+  `168 fps · 42 ms`. Snímky za sekundu počítá stránka sama z `requestAnimationFrame`, takže
+  ukazuje to, co hráč vidí, i když klient stojí. Odezva je čas posledního pingu na herní server
+  a zpět, který klient posílá jednou za 30 s (`ui_net.rs`, `window.__benilla_ping_ms`); v menu
+  není, tam spojení se světem neběží. Po snímku delším než 100 ms k tomu na 6 s přibude
+  `zásek 167 ms`. Kliknutí ukazatelem prochází. `?mereni=0` v adrese ho schová.
 - **Čas.** `std::time::Instant` v prohlížeči spadne, všude je `web_time::Instant` (na Windows je
   to tentýž typ).
 - **Velikost okna.** Plátno klienta vyplní celou stránku a mění se s oknem prohlížeče. To je
@@ -805,3 +850,57 @@ Co zůstává:
   animace, přepočet poloh a rušení dohraných efektů; žádná z těch věcí nebere víc než 7 %, takže
   další zrychlení už není jedna oprava. Hra osmi hráčů s plnými arénami změřená není a výkon
   nového sestavení na volném počítači taky ne.
+
+### Záseky ve hře (7. 12. 2026, changelog 36)
+
+Hra v prohlížeči se občas zasekla, i když herní server nebyl vytížený: na začátku vlny, při
+přesunu mezi hradem a arénou a při rychlém otočení. Měřeno místní hrou ve skrytém Chrome
+(okno 1917×915, devět vln po 12 s, otáčení, dva přesuny, 160 s měření, `web/zkouska.mjs
+--zaseky 84,244`).
+
+| Běh | Snímků nad 50 ms | Nejdelší | Dohromady |
+|---|---|---|---|
+| sestavení z changelogu 35 | 8 | 167 ms | 0,8 s |
+| nové sestavení, opravy vypnuté (`?shadery=0&cteni=0`), bez uložených shaderů | 7 | 178 ms | 0,7 s |
+| nové sestavení | 0 | – | 0 |
+| nové sestavení, bez uložených shaderů (hráč hraje poprvé), dva běhy | 0 a 0 | – | 0 |
+| nové sestavení na hostingu přes internet (odezva 44 až 75 ms), dva běhy | 0 a 0 | – | 0 |
+
+Ve třech bězích (dva z nich jsou v tabulce) byl navíc jeden snímek dlouhý 89, 200 a 317 ms
+přesně ve chvíli, kdy zkouška pořizovala snímek obrazovky. Způsobilo ho focení (Na co si dát
+pozor v části Jak zkoušet bez okna), do tabulky se nepočítá a `--zaseky` ho od té doby vyřazuje
+samo.
+
+Příčiny byly tři:
+
+1. **Překlad shaderů uvnitř snímku** (pět z osmi záseků, 55 až 167 ms). Stránka při nich skoro
+   nepracovala (14 až 22 ms), čekala na Chrome. Oprava: překlad mimo snímek (Jak to funguje).
+2. **Čtení modelů uvnitř snímku** (tři z osmi, 56 až 89 ms): první výskyt nového modelu četl
+   soubory ze zásoby synchronně, v součtu všech záseků 160 ms čtení.
+   Oprava: čtení přes `AssetServer` čeká na stránku a snímek běží dál.
+3. **Soubory mimo zásobu** (jen přes internet, místní měření je nevidí). Seznam zásoby vynechával
+   textury postav a celé složky ras, ze kterých v něm nic nebylo. Chyběly tak modely šesti ras,
+   které hra používá pro nepřátele (kostlivec, lesní a ledový troll, taunka, naga, fel ork),
+   celý draenei a textury vzhledu hrdinů všech ras. Klient je četl ze serveru po jednom, když se
+   takový nepřítel nebo hrdina poprvé ukázal. Oprava: `tools/klient/zasoba_webu.js` v modulu
+   bere složku `Character` celou; do seznamu tím přibylo 10 437 souborů (297 MB na disku, po
+   síti 154 MB na pozadí).
+
+Co zůstává:
+
+- **První přehrání zvuku čte soubor uvnitř snímku** (`SoundKits::sfx`), stejně jako dalších asi
+  60 míst, která čtou synchronně. Ze zásoby je to pár milisekund a v měřených hrách to zásek
+  nad 50 ms neudělalo. Dlouhé čtení (89 až 317 ms) se ukázalo jen při focení zkoušky; soubor mimo
+  zásobu by ale znamenal dotaz na server a zásek podle odezvy.
+- **Asi deset variant shaderů se pořád překládá až ve hře** (`pipeline compiled LIVE` v logu):
+  předehřátí je nezná. Čekáním na prohlížeč už hru nezaseknou, jen se věc ukáže o pár snímků
+  později. Složení shaderu pro novou variantu (`naga_oil`, 30 až 40 ms práce) ale zůstává uvnitř
+  snímku; na zatíženém počítači z toho byl snímek 56 ms.
+- **Předehřátí končí časovým limitem 10 s** jako dřív, teď s asi 280 pipeline rozpracovanými;
+  doběhnou na pozadí. Svět je vidět v 17. sekundě od otevření stránky, ve starém sestavení
+  v 19.
+- Měřeno jen ve skrytém Chrome na jednom počítači (karta NVIDIA), místně a proti hostingu. Edge,
+  jiné karty a hra více hráčů změřené nejsou.
+- Měření ruší jiná zátěž grafické karty. Když na stejném počítači běžela hra, klesl průměr ze
+  114 až 119 na 74 až 89 snímků za sekundu a přibyly dva až šest snímků dlouhých 50 až 61 ms;
+  příčinu od záseku klienta odliší výpis (práce rozložená do mnoha funkcí, žádná jedna dlouhá).

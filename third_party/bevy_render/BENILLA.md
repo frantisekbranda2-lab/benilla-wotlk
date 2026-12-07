@@ -34,6 +34,38 @@ the pipeline warm pass and still timed out. Async, the warm drains and the login
 8.5–9.0 s instead of 11.1–12.5 s. Upstream's exclusion rests on an unmeasured recollection
 (bevyengine/bevy#10812); bevyengine/bevy#26151 proposes the same deletion.
 
+### web_client: render pipelines compiled off the frame in the browser
+
+Only on the `web_client` branch, and only for `wasm32`. Upstream's `create_pipeline_task` for
+`wasm32` blocks on the build, and wgpu's WebGPU backend builds with
+`GPUDevice.createRenderPipeline`. That call returns at once, but the browser's GPU process
+compiles the pipeline in the order of the device's other commands, so the first frame that draws
+a new shader variant is presented only after the compile: in Chrome a stall of 55 to 167 ms at
+the start of a Hero Defense wave, with the page's own thread idle (14 to 22 ms of work in those
+frames). The warm pass could not hide it either: its paced frames each waited on their
+72 compiles, so the 10 s timeout cut it off before every variant had been shown.
+
+The patch has three parts:
+
+- `start_create_render_pipeline` asks the page for a ticket (`web_async::begin`), calls
+  `device.create_render_pipeline` once to hand wgpu's descriptor to the page, awaits the page's
+  promise and calls it again to collect the compiled pipeline. The page
+  (`web/index.html`, `window.__benilla_pipeline`) wraps `GPUDevice.createRenderPipeline`: the
+  first call starts `createRenderPipelineAsync` and returns a stand-in object, the second
+  returns the compiled pipeline, or creates it the blocking way when the compile failed.
+  wgpu 27 has no call for `createRenderPipelineAsync`, hence the detour through the page.
+- `create_pipeline_task` for `wasm32` polls the build once. A build that finishes (a compute
+  pipeline, or any pipeline on a page without the hook or with `?shadery=0`) is `Ok` or `Err`
+  at once, as before. One that waits on the page's promise becomes `Creating`, a task on the
+  async-compute pool, which on the web is the browser's microtask queue; `process_queue` picks
+  it up as on native. Meanwhile the draw commands skip the batch, as they do on native.
+- `block_on_render_pipeline` cannot block on a promise: only an idle main thread settles one.
+  For a pipeline in `Creating` it builds the pipeline again the blocking way
+  (`web_async::Inline`); `bevy_core_pipeline`'s upscaling is its one caller.
+
+Measured in headless Chrome on a nine-wave Hero Defense run (`docs/WEB_KLIENT.md`): frames over
+50 ms in 160 s went from 8 to 0, together with the non-blocking asset reads of the same change.
+
 ## Patch — `src/pipelined_rendering.rs`
 
 `renderer_extract` takes the finished render app back as ever, and on a frame with an `AppExit`
@@ -57,8 +89,9 @@ Defense stress run in Chrome prepared about 340 materials a frame and spent 15 %
 
 ## How to check
 
-`diff -ru <registry>/bevy_render-0.18.1/src third_party/bevy_render/src` shows the four patches and
-nothing else; every other file is byte-identical to the registry crate. `benilla-app`'s `video`
+`diff -ru <registry>/bevy_render-0.18.1/src third_party/bevy_render/src` shows the four patches
+(on the `web_client` branch a fifth, the browser part of `pipeline_cache.rs`) and nothing else;
+every other file is byte-identical to the registry crate. `benilla-app`'s `video`
 tests drive the window's latency through `gxTripleBuffer` and a `RestartGx`. The pipeline patch
 shows on a login as `pipeline warm: N rigs drained` where it used to print `TIMED OUT`.
 `benilla-app`'s `shutdown` tests exit on a non-Send render system, which hangs without the exit
