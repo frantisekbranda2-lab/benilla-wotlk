@@ -569,6 +569,28 @@ impl Mixer {
         }
     }
 
+    /// web_client: po dobu, kdy hlavni vlakno stoji i sekundy a zadny novy zvuk nezacina (vstup
+    /// do sveta pod nacitaci obrazovkou), drzi vystup mix nekolik sekund pred prehravanim
+    /// (`output::web`, `hold_ahead`).
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn hold_ahead(&mut self, on: bool) {
+        self.manager.backend_mut().hold_ahead(on);
+    }
+
+    /// web_client: konec drzeni. Namichana zasoba dozni za `old_fade`, nove namichane kusy hraji
+    /// hned (nabihaji za `new_fade`). Vraci, jestli bylo co predat; zvuk, ktery hraje pres cele
+    /// drzeni, ma volajici v mixu zastavit, jinak zni po dobu `old_fade` dvakrat.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn release_ahead(
+        &mut self,
+        old_fade: std::time::Duration,
+        new_fade: std::time::Duration,
+    ) -> bool {
+        self.manager
+            .backend_mut()
+            .release_ahead(old_fade.as_secs_f64(), new_fade.as_secs_f64())
+    }
+
     /// Read and reset the peak load, so a report covers only its own window.
     pub(crate) fn take_health_peak(&mut self) -> f32 {
         std::mem::take(&mut self.health.peak_load)

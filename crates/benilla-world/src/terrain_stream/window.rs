@@ -8,7 +8,8 @@
 //!   tile is wanted when any of its chunks lies in the outer window, so the resident edge is a
 //!   tile line where the reference's is a chunk line.
 //! - Deviation: a one-chunk keep band ([`KEEP_BAND_CHUNKS`]), because a tile reload re-decodes and
-//!   re-spawns where the reference's is a cheap read: a tile releases only past `outer + 1`.
+//!   re-spawns where the reference's is a cheap read: a tile releases only past `outer + 1`. The
+//!   browser build keeps eight chunks.
 
 use benilla_formats::{world_to_chunk, CHUNK_SIZE, TILE_SIZE};
 
@@ -19,7 +20,18 @@ const CHUNK_MAX: i32 = 64 * CHUNKS_PER_TILE - 1;
 /// The outer window's floor in chunks: `max(r + 2, 8)`.
 const OUTER_FLOOR_CHUNKS: i32 = 8;
 /// Chunks the outer window grows by for the release test only.
+#[cfg(not(target_arch = "wasm32"))]
 pub const KEEP_BAND_CHUNKS: i32 = 1;
+
+/// In the browser, half a tile. A reload there also builds the tile's collider on the page's one
+/// thread (`terrain_stream::collider::web_budget`), 25 to 40 ms of a frame for each tile and a row of
+/// tiles at a time. With a one-chunk band a viewer pacing over two chunk lines released and
+/// reloaded that row every pass: the Hero Defense castle stands a chunk from such a line and its
+/// arenas reach across it, so a hero running about an arena during a wave dropped to 40 frames a
+/// second at each crossing. Eight chunks is wider than that play area; the price is one more row
+/// of tiles resident.
+#[cfg(target_arch = "wasm32")]
+pub const KEEP_BAND_CHUNKS: i32 = 8;
 
 /// The two nested windows around one focus chunk, in chunk units on the tile-grid axes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

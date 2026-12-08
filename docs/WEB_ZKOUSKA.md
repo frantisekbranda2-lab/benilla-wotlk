@@ -2,9 +2,10 @@
 
 Zkouška odehraje ve skrytém Chrome jednu celou hru Hero Defense tak, jak ji hraje hráč: přihlásí
 se, vejde do lobby, spustí hru, zvolí rasu, postaví jednotku, nechá projít devět vln, při boji se
-otáčí a chodí, přesune se do arény a zpět a hru ukončí. Potom z logu vyhodnotí 13 bodů a řekne
+otáčí a chodí, přesune se do arény a zpět a hru ukončí. Potom z logu vyhodnotí 16 bodů a řekne
 PROŠLA, nebo NEPROŠLA. Trvá 4,5 minuty (proti hostingu 5,5), okno prohlížeče při ní není vidět
-a nepotřebuje člověka.
+a nepotřebuje člověka. S přepínačem `--boj` hrdina po celou dobu vln běhá uprostřed boje
+a rozhlíží se myší (část Boj s pohybem).
 
 Pouští se po každé změně klienta, stránky, menu, addonu nebo herního modulu, než se změna dostane
 k hráčům, a znovu po nasazení na hosting.
@@ -22,24 +23,27 @@ Na vlastním počítači, když běží herní server a server stránky (viz Co 
 node web/zkousky/hra.mjs
 ```
 
-Výpis prošlé zkoušky (7. 12. 2026, hráčské sestavení, karta NVIDIA):
+Výpis prošlé zkoušky (8. 12. 2026, hráčské sestavení, karta NVIDIA):
 
 ```
 Regresni zkouska klienta v prohlizeci: hra (hrdina Hdvalecnik)
-  OK    zkouska dobehla               263 s
+  OK    zkouska dobehla               262 s
   OK    stranka bez padu a vyjimek
   OK    WebGPU                        adapter: nvidia lovelace
-  OK    prihlaseni a vstup do sveta   Hdvalecnik v 6.1 s
+  OK    prihlaseni a vstup do sveta   Hdvalecnik v 6.4 s
   OK    predehrati shaderu            3320 variant
-  OK    lobby a start hry             arena 4 v 47.5 s
+  OK    lobby a start hry             arena 4 v 47.4 s
   OK    volba rasy                    Human v 52.9 s
   OK    vlny 1 az 9                   Vlna 9 (Ogrove (brneni)): 48 s, zabito 8, proslo 10, padlych jednotek 1 / 1, HP nepratele 989
-  OK    zasoba souboru                4684 cteni ze zasoby, mimo 0, stazeno 0 MB, pozadi hotovo
-  OK    preklad shaderu mimo snimek   spusteno 2017, hotovo 2017, selhalo 0
-  OK    ukazatel snimku a odezvy      "154 fps · 3 ms", odezva 3 ms
-  OK    zaseky                        0 snimku nad 50 ms za 160 s (smi byt 3), prumer 119 snimku za sekundu
+  OK    zasoba souboru                4681 cteni ze zasoby, mimo 0, stazeno 0 MB, pozadi hotovo
+  OK    preklad shaderu mimo snimek   spusteno 2193, hotovo 2193, selhalo 0
+  OK    ukazatel snimku a odezvy      "160 fps · 17 ms", odezva 17 ms
+  OK    zaseky                        0 snimku nad 50 ms za 160 s (smi byt 3), prumer 131 snimku za sekundu
+  OK    propady snimku                1 z 309 pulsekund pod 78 snimku za sekundu (smi byt 6), median 131, nejnizsi 76 v 143.4 s
+  OK    teren za hry                  0 dlazdic nacteno znovu po uvolneni, 0 staveb kolize terenu v merenem useku
+  OK    zvuk pri nacitani             0 ms ticha v 0 vypadcich (smi byt 100 ms)
   OK    chyby klienta a site
-VYSLEDEK: PROSLA (13 bodu)
+VYSLEDEK: PROSLA (16 bodu)
 ```
 
 Příkaz končí kódem 0 (prošla), 1 (neprošla) nebo 2 (zkouška se vůbec nepustila; důvod napíše).
@@ -108,7 +112,7 @@ posunute o 12.3 s`. Jména snímků zůstávají podle jmenovitých časů.
 | S+20 | `DEV;gold` a `DEV;build;0`: zlato a jednotka první linie postavená před hrdinou. | stavba jednotky |
 | S+26 | Časovač v klientovi: každých 12 s `DEV;jump;N` pro N = 1 až 9 (v časech S+38 až S+134), hra tím přeskakuje na další vlnu a nečeká na dobití té předchozí. | začátky vln, devět druhů nepřátel, boj jednotky |
 | S+30 | Snímek. | hra běží, fáze stavby |
-| S+44 až S+204 | Měření záseků (`--zaseky`): každý snímek delší než 50 ms. | plynulost při vlnách, otáčení a přesunech |
+| S+44 až S+204 | Měření záseků a propadů (`--zaseky`): každý snímek delší než 50 ms a snímky za sekundu po půlsekundách. | plynulost při vlnách, otáčení a přesunech |
 | S+60, S+72, S+84, S+96 | Podržení kláves A (1,2 s), D (1,2 s), W (2 s), A (2 s). | otáčení a chůze za boje |
 | S+80, S+130 | Snímky. | běžící vlny (kolem 3. a 8.) |
 | S+156, S+168 | `DEV;tp;arena` a otočení klávesou D. | přesun do arény |
@@ -124,7 +128,7 @@ zpráva serveru, odpověď serveru.
 
 ## Vyhodnocení
 
-Zkouška prošla, když projde všech 13 bodů. Každý bod se čte z logu (`<jméno>.log`); sloupec Kde
+Zkouška prošla, když projde všech 16 bodů. Každý bod se čte z logu (`<jméno>.log`); sloupec Kde
 hledat říká, co v logu nebo jinde ukáže příčinu.
 
 | Bod | Projde, když | Kde hledat, když neprojde |
@@ -141,6 +145,9 @@ hledat říká, co v logu nebo jinde ukáže příčinu.
 | preklad shaderu mimo snimek | `selhalo` 0 a skoro vše spuštěné je hotové | změna v `third_party/bevy_render` nebo v háčku stránky (`window.__benilla_pipeline`) |
 | ukazatel snimku a odezvy | ukazatel v rohu má tvar `154 fps · 3 ms` a odezva je číslo | `ukazatelSnimku()` ve `web/index.html`, `publish_latency` v `ui_net.rs` |
 | zaseky | nejvýš 3 snímky nad 50 ms za 160 s hry (jiný limit: `--zaseku N`) | pod řádkem `zaseky …` v logu je u každého záseku čas, délka a funkce klienta; čtení výpisu popisuje WEB_KLIENT.md, Na co si dát pozor |
+| propady snimku | nejvýš 6 půlsekund z měřeného úseku má méně než 60 % mediánu snímků za sekundu (jiný limit: `--propadu N`). Půlsekunda je to, co průměruje ukazatel v rohu stránky; snímky při propadu můžou být krátké (pod 50 ms), takže je bod zaseky nevidí | řádek `pulsekundy …` říká medián, nejnižší půlsekundu a kdy byla; pod ním je, kolik milisekund na snímek stály funkce klienta v propadech proti celému měření. Čtení popisuje část Boj s pohybem |
+| teren za hry | klient za hry nenačetl znovu žádnou dlaždici terénu, kterou předtím uvolnil (řádek `terrain: tile (x, y) reloads after its release` v logu není) | hrdina přeběhl dál, než kolik terénu si klient drží v záloze (`KEEP_BAND_CHUNKS` v `terrain_stream/window.rs`); každé znovunačtení staví v prohlížeči kolizi dlaždice 25 až 40 ms uvnitř snímku (`browser collider build exceeded 8 ms`), řada dlaždic najednou. Počet staveb kolize v měřeném úseku je ve výpisu pro srovnání |
+| zvuk pri nacitani | při načítací obrazovce vstupu do světa zaznělo nejvýš 100 ms ticha (jiný limit: `--ticho ms`). Klient to píše sám řádkem `audio: held mix released: … N underrun(s), M ms of silence while held`. Když hudba menu nehrála, bod se nepočítá (`-`) | `sound/output/web.rs` (`hold_ahead`, `release_ahead`) a `sound/glue.rs`; WEB_KLIENT.md, část Zvuk při načítání |
 | chyby klienta a site | žádný řádek `ERROR` klienta, chyba konzole ani chyba sítě kromě známých (`favicon.ico`, `could not set cursor position`) | vypíše první takový řádek; známé řádky jsou v `ZNAME_CHYBY` v `hra.mjs` |
 
 K zásekům: na počítači, kde zkouška vznikla, má hra s opravami z changelogu 36 nula záseků
@@ -190,6 +197,60 @@ Druhá polovina pravdy je na serveru. Ve výpisu hry (`server\logs\HeroDefense.l
 
 a v `Errors.log` vedle něj nemají přibýt řádky. Řádek `Konec hry` říká, že na serveru nezůstala
 rozehraná hra; `tick mapy` je zátěž herního serveru při vlně.
+
+## Boj s pohybem
+
+Základní zkouška drží klávesu čtyřikrát na vteřinu dvě a pohled myší nemění. Propady snímků při
+běhání a rozhlížení za boje (backlog 33 v modulu serveru) v ní vidět nejsou, proto má zkouška
+druhý scénář:
+
+```
+node web/zkousky/hra.mjs --boj --jmeno boj
+```
+
+Liší se takto (časy od začátku hry `S`; všechno po stavbě je o 24 s později než v základní
+zkoušce a běh trvá 286 s):
+
+| Čas | Krok |
+|---|---|
+| S+20 | `DEV;gold` a časovač v klientovi, který každých 0,35 s zkusí postavit další linii (`DEV;build;0` až `5`); hrdina se při tom na místě otočí dokola (klávesa A, 2,3 s). Server staví na pole, kde hrdina stojí, takže se postaví jen první jednotka a dalších pět pokusů skončí hláškou „pole už je obsazené“. Šest jednotek staví `--daleko`. |
+| S+34 | `.cheat god on` (nesmrtelnost správce hry). Před hrou hrdinu neochrání úplně: kolem 8. vlny obvykle padne (`Padl jsi!`) a do konce kola leží. |
+| S+38 | časovač vln, `DEV;jump;1` až `9` po 12 s (do S+146). |
+| S+60 až S+172 | `--pohyb`: hrdina běhá tam a zpět, na koncích se otáčí klávesami a při běhu se rozhlíží tažením myši, pomalu i prudce. |
+| S+68 až S+228 | měření záseků a propadů. |
+| S+180, S+200 | přesun do arény a zpět k hradu. |
+| S+230 | `DEV;end`. |
+
+`--boj --daleko` staví jinak: časovač po 0,7 s a hrdina při stavbě běží 4,4 s rovně (asi
+90 yd), takže postaví šest jednotek v řadě. Boj pak vede daleko od hradu a při běhání přechází
+hranici, na které klient mění řadu dlaždic terénu; hlídá to bod „teren za hry“.
+
+Jak číst výsledek:
+
+- `pulsekundy 108-268 s: median 142 snimku za sekundu, nejnizsi 83 v 169.3 s, pod 85 (60 %
+  medianu) 2 z 310 pulsekund`: medián je běžný stav, nejnižší půlsekunda je to, co hráč vidí
+  na ukazateli v rohu jako propad.
+- Pod řádkem `propady: hlavni vlakno pracovalo …` jsou funkce klienta se třemi čísly: milisekundy
+  na snímek v propadech, za celé měření a rozdíl; řazeno podle rozdílu. Nahoře je tedy to, co
+  v propadech přibylo. Skrytý Chrome kreslí bez omezení, hlavní vlákno je proto vytížené pořád
+  a podíly času nic neřeknou; čas na snímek ano.
+- S `--dotaz "ui_mesh_stat=1"` píše klient každých 5 s, kolik sítí rozhraní přepsal: `ui mesh:
+  596 frames in 5.0 s, 596 rebuilds — per rebuild 2962 quads in 1592.0 runs, 4.4 meshes
+  rewritten (most 853)`. Za boje se rozhraní skládá každý snímek (ukazatele života se hýbou);
+  přepsaných sítí má být pár, ne všechny.
+
+Co bylo naměřeno 8. 12. 2026 (místní hra, karta nevytížená ničím jiným; staré sestavení je to
+z changelogu 36 s opravou zvuku):
+
+| Scénář a sestavení | Medián | Nejnižší půlsekunda | Propady | Práce na snímek |
+|---|---|---|---|---|
+| `--boj`, staré | 121 | 63 | 10 z 309 (neprošlo) | 8,1 ms, v propadech 14,6 ms |
+| `--boj`, s úpravou rozhraní | 142 | 83 | 2 z 310 | 6,9 ms, v propadech 11,9 ms |
+| `--boj --daleko`, staré | 109 | 48 | 13 z 309 (neprošlo), 7 staveb kolize terénu | 8,8 ms, v propadech 17,6 ms |
+| `--boj --daleko`, nové | 106 | 66 | 0 z 310, žádná stavba kolize | 9,0 ms |
+
+Výchozí limit šesti propadů je mezi starým a novým sestavením. Čísla platí pro skrytý Chrome na
+jednom počítači; u hráče v okně na monitoru jsou nižší (část Co zkouška nepokrývá).
 
 ## Snímky
 
@@ -255,6 +316,11 @@ ssh root@<server> "hd log hd 12"
 Opakovaná zkouška se stejným účtem a hrdinou (mezi `zaloz` a `uklid`) už hrdinu nezakládá:
 místo `--novy-hrdina` jen `--hrdina Zkousec`.
 
+Po nahrání klienta z changelogu 39 (8. 12. 2026 v 18:51) prošlo všech 16 bodů: odezva 42 ms,
+0 snímků nad 50 ms, medián 127 snímků za sekundu a jedna půlsekunda pod 76, 0 ms ticha při
+načítání, zásoba `mimo` 0 a nic se nestahovalo znovu, na serveru `tick mapy prumer 10 ms, max
+12 ms`. Starší měření:
+
 Co zkouška na hostingu naměřila 7. 12. 2026 (z domácího připojení, dva běhy): všech 13 bodů,
 0 záseků za 160 s, odezva 44 až 75 ms, zásoba `mimo` 0, na serveru `tick mapy prumer 10 ms`.
 Po nasazení changelogu 36 (`hd aktualizovat`, 8. 12. 2026, tři běhy): prvnímu běhu se 22 s po
@@ -277,6 +343,10 @@ ssh root@<server> "bash -s -- zkouska stav" < tools/prostredi/linux/hd
 | `--dotaz "shadery=0&cteni=0"` | vypne opravy záseků z changelogu 36, na porovnání (s `--bez-shaderu`); další vypínače jsou ve WEB_KLIENT.md |
 | `--start <s>` | jiný jmenovitý začátek hry (zkouška na klienta čeká sama, obvykle není potřeba) |
 | `--zaseku <n>` | jiný limit záseků |
+| `--boj` | hrdina za vln běhá kolem své jednotky uprostřed boje, otáčí se a rozhlíží myší (část Boj s pohybem) |
+| `--daleko` | s `--boj`: šest jednotek v řadě a boj asi 90 yd od hradu, kde hrdina při běhání přechází hranici dlaždic terénu |
+| `--propadu <n>` | kolik půlsekund smí spadnout pod 60 % mediánu snímků za sekundu (výchozí 6) |
+| `--ticho <ms>` | kolik ticha smí zaznít při načítací obrazovce (výchozí 100) |
 | `--jmeno`, `--vystup` | jméno běhu a složka výstupů, aby se běhy nepřepisovaly |
 | `-- <přepínače>` | cokoli za dvěma pomlčkami jde do `web/zkouska.mjs`, třeba `-- --rychlost 20 --odezva 30` (pomalejší síť) |
 
@@ -285,8 +355,10 @@ ssh root@<server> "bash -s -- zkouska stav" < tools/prostredi/linux/hd
 - Víc hráčů najednou, bosse (vlny 10, 20, 30), výhru a zápis do žebříčku, předměty, obchodníky,
   knihy kouzel a talenty. Kouzla hrdinů a addon mají vlastní zkoušky v modulu serveru
   (`tools/vyvoj/CTI_ME.md`: `zkouska_kouzel.js`, `addon_bez_okna.js`).
-- Zvuk (jestli hraje, řekne `--js "JSON.stringify(window.__benilla_audio)@60"`), klienta pro
-  Windows, Edge a jiné grafické karty.
+- Zvuk kromě načítací obrazovky (jestli hraje, řekne `--js
+  "JSON.stringify(window.__benilla_audio)@60"`), klienta pro Windows, Edge a jiné grafické karty.
+- Okno na monitoru: skrytý Chrome kreslí bez omezení obnovovací frekvencí a bez jiné zátěže
+  karty, takže dává víc snímků než hra u hráče. Propady hledá poměrem k mediánu, ne pevným číslem.
 - Výkon při velké zátěži: `DEV;stress` s `--fps` a `--cpu` podle WEB_KLIENT.md.
 - Server stránky sám (přihlášení, zamykání účtu, sezení, certifikát, povolené adresy):
   `cargo test -p benilla-web-host`. Jména souborů zásoby: `cargo test -p benilla-formats --test
@@ -307,7 +379,10 @@ Zkouška se opírá o pár věcí, které se s hrou můžou změnit. Všechny js
 - **Jméno tlačítka lobby** (`HeroDefenseLobbyMain`) a vývojářské příkazy (`DEV;gold`,
   `DEV;build`, `DEV;jump`, `DEV;tp`, `DEV;end`; zdroj `src/hd_hooks.cpp` v modulu).
 - **Známé řádky chyb** (`ZNAME_CHYBY`): nový řádek `ERROR`, který je v pořádku, se přidá sem;
-  jinak zkouška neprojde.
+  jinak zkouška neprojde. Totéž pro výjimky stránky (`ZNAME_VYJIMKY`; dnes jen odmítnutý zámek
+  kurzoru ve skrytém Chrome při rozhlížení myší).
+- **Řádky klienta, které zkouška počítá** (`audio: held mix released`, `terrain: tile … reloads
+  after its release`, `browser collider build exceeded`).
 
 Když `DEV;end` neproběhne (zkouška spadne dřív), zůstane na serveru rozehraná hra a další zkouška
 neprojde bodem „lobby a start hry“. Hru ukončí správce hry příkazem `DEV;end` z vývojářského okna

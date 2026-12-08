@@ -258,7 +258,7 @@ impl AuraTimes {
 /// Ztmaveni ubehle casti ikony `icon` od 12 hodin ve smeru hodinovych rucicek, podil `elapsed`:
 /// vejir z prostredku po obvodu ctverce, kazdy trojuhelnik jako ctyruhelnik s vlastnimi rohy
 /// (posledni roh = predposledni).
-fn push_sweep(quads: &mut UiQuads, icon: Rect, elapsed: f32) {
+fn push_sweep(sweeps: &mut Vec<UiQuad>, icon: Rect, elapsed: f32) {
     if elapsed <= 0.0 {
         return;
     }
@@ -281,7 +281,7 @@ fn push_sweep(quads: &mut UiQuads, icon: Rect, elapsed: f32) {
     }
     points.push(at(end));
     for pair in points.windows(2) {
-        quads.overlays.push(UiQuad {
+        sweeps.push(UiQuad {
             rect: icon,
             z_key: overlay_z::HD_BARS,
             color: SWEEP,
@@ -644,6 +644,17 @@ fn draw_bars(
     let snap = |v: f32| crate::vplates::device_snap(v, device);
     // Shluk nepratel: ukazatele od sebe (nahoru), at se neprekryvaji.
     spread_bars(&mut bars, &snap, px);
+    // Ctyri vrstvy pres vsechny ukazatele najednou: plochy, ikony, hodiny, pismo. Rozhrani deli
+    // ctyruhelniky do davek podle textury v poradi, v jakem prisly (`ui_pass::rebuild_ui_mesh`),
+    // a kazda davka je vlastni mesh a vlastni kresleni. Ukazatel po ukazateli stridal bilou
+    // texturu, pismo a ikony: pet az deset davek na jednotku, ktere se pri kazdem pohybu jednotky
+    // nebo pohledu prepisovaly vsechny, a s kazdou zmenou jejich poctu i vsechny davky rozhrani
+    // za nimi. Po vrstvach je davek tolik, kolik je ruznych textur. Poradi uvnitr vrstvy zustava
+    // od nejvzdalenejsiho; prekryte ukazatele rozestupuje `spread_bars`.
+    let mut plain: Vec<UiQuad> = Vec::new();
+    let mut pictures: Vec<UiQuad> = Vec::new();
+    let mut sweeps: Vec<UiQuad> = Vec::new();
+    let mut texts: Vec<UiQuad> = Vec::new();
     for bar in bars {
         let (w, h) = bar_size(&bar, &snap);
         let edge = snap(bar.scale.max(1.0 / device));
@@ -661,9 +672,9 @@ fn draw_bars(
             let b = origin + Vec2::new(outer.max.x, outer.max.y + pad);
             hits.0.push((Rect::from_corners(a, b), bar.entity));
         }
-        let push = |quads: &mut UiQuads, rect: Rect, color: [f32; 4]| {
+        let push = |plain: &mut Vec<UiQuad>, rect: Rect, color: [f32; 4]| {
             if rect.width() > 0.0 && rect.height() > 0.0 {
-                quads.overlays.push(UiQuad {
+                plain.push(UiQuad {
                     rect,
                     z_key: overlay_z::HD_BARS,
                     color,
@@ -672,11 +683,11 @@ fn draw_bars(
             }
         };
         // Okraj (u cile zlaty), podklad, svetly pruh, zivoty s prechodem a leskem nahore.
-        push(&mut quads, outer, if bar.lit { LIT_EDGE } else { EDGE });
-        push(&mut quads, inner, BACK);
+        push(&mut plain, outer, if bar.lit { LIT_EDGE } else { EDGE });
+        push(&mut plain, inner, BACK);
         if bar.ghost > bar.health {
             let r = Rect::new(left + w * bar.health, top, left + w * bar.ghost, top + h);
-            push(&mut quads, r, GHOST);
+            push(&mut plain, r, GHOST);
         }
         let fill = Rect::new(left, top, left + snap(w * bar.health).max(1.0), top + h);
         let (hi, lo) = bar.colour;
@@ -699,10 +710,10 @@ fn draw_bars(
             ];
             let y0 = top + h * band as f32 / FILL_BANDS as f32;
             let y1 = top + h * (band + 1) as f32 / FILL_BANDS as f32;
-            push(&mut quads, Rect::new(fill.min.x, y0, fill.max.x, y1), c(mix));
+            push(&mut plain, Rect::new(fill.min.x, y0, fill.max.x, y1), c(mix));
         }
         let shine = Rect::new(fill.min.x, top, fill.max.x, top + (h * 0.35).max(1.0));
-        push(&mut quads, shine, [1.0, 1.0, 1.0, 0.18]);
+        push(&mut plain, shine, [1.0, 1.0, 1.0, 0.18]);
 
         // Zivoty na prouzku: "920/1000", bile s cernym obrysem, uprostred.
         let text_h = snap(h * 0.95);
@@ -730,7 +741,7 @@ fn draw_bars(
                     TextSeat::Exact,
                 );
                 drop(e);
-                quads.overlays.extend(glyphs);
+                texts.extend(glyphs);
             }
         }
 
@@ -755,7 +766,7 @@ fn draw_bars(
                     (0.0, 1.0)
                 } else {
                     push(
-                        &mut quads,
+                        &mut plain,
                         Rect::new(
                             icon.min.x - edge,
                             icon.min.y - edge,
@@ -766,7 +777,7 @@ fn draw_bars(
                     );
                     (ICON_CROP, 1.0 - ICON_CROP)
                 };
-                quads.overlays.push(UiQuad {
+                pictures.push(UiQuad {
                     rect: icon,
                     z_key: overlay_z::HD_BARS,
                     texture: Some(texture),
@@ -793,7 +804,7 @@ fn draw_bars(
         for (texture, stacks, elapsed) in &bar.auras {
             let icon = Rect::new(x, bottom - size, x + size, bottom);
             push(
-                &mut quads,
+                &mut plain,
                 Rect::new(
                     icon.min.x - edge,
                     icon.min.y - edge,
@@ -802,7 +813,7 @@ fn draw_bars(
                 ),
                 EDGE,
             );
-            quads.overlays.push(UiQuad {
+            pictures.push(UiQuad {
                 rect: icon,
                 z_key: overlay_z::HD_BARS,
                 texture: Some(texture.clone()),
@@ -814,7 +825,7 @@ fn draw_bars(
             });
             // Hodiny: ubehla cast debuffu ztmavne, cislo stacku zustane pres ne citelne.
             if let Some(elapsed) = elapsed {
-                push_sweep(&mut quads, icon, *elapsed);
+                push_sweep(&mut sweeps, icon, *elapsed);
             }
             // Stacky: bile cislo s cernym obrysem v pravem dolnim rohu, pres okraj ikony.
             if *stacks > 1 {
@@ -847,10 +858,17 @@ fn draw_bars(
                         TextSeat::Exact,
                     );
                     drop(e);
-                    quads.overlays.extend(glyphs);
+                    texts.extend(glyphs);
                 }
             }
             x += size + gap + 2.0 * edge;
         }
     }
+    // Stejne ikony k sobe (jedna davka na texturu); razeni je stabilni, poradi od nejvzdalenejsiho
+    // v ramci jedne textury zustava.
+    pictures.sort_by_key(|q| q.texture.as_ref().map(Handle::id));
+    quads.overlays.extend(plain);
+    quads.overlays.extend(pictures);
+    quads.overlays.extend(sweeps);
+    quads.overlays.extend(texts);
 }

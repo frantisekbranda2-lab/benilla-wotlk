@@ -56,6 +56,10 @@ struct GlueMusic {
     ambience: Option<mixer::StreamingSoundHandle<kira::sound::FromFileError>>,
     ambience_kit: Option<u32>,
     ambience_volume: f32,
+    /// web_client: vystup drzi mix nekolik sekund dopredu, dokud je nad vstupem do sveta
+    /// nacitaci obrazovka ([`hold_entry_mix`]).
+    #[cfg(target_arch = "wasm32")]
+    ahead: bool,
 }
 
 impl Default for GlueMusic {
@@ -70,6 +74,8 @@ impl Default for GlueMusic {
             ambience: None,
             ambience_kit: None,
             ambience_volume: 1.0,
+            #[cfg(target_arch = "wasm32")]
+            ahead: false,
         }
     }
 }
@@ -283,19 +289,75 @@ fn hand_off_glue_music(
     config: Res<SoundConfig>,
     state: Res<State<ClientState>>,
     mut music: NonSendMut<GlueMusic>,
+    #[cfg(target_arch = "wasm32")] mut out: NonSendMut<SoundOutput>,
     mut was_covered: Local<bool>,
 ) {
     let covered = config.world_hold;
+    let in_world = *state.get() == ClientState::InWorld;
+    #[cfg(target_arch = "wasm32")]
+    let handed_over = hold_entry_mix(&mut music, &mut out, covered, in_world);
+    #[cfg(not(target_arch = "wasm32"))]
+    let handed_over = false;
     let fell = std::mem::replace(&mut *was_covered, covered) && !covered;
-    if !fell || *state.get() != ClientState::InWorld {
+    if !fell || !in_world {
         return;
     }
     if let Some(h) = music.handle.as_mut() {
-        info!("glue music: the world's load drained — {GLUE_MUSIC_FADE_OUT_MS} ms fade");
-        h.stop(mixer::fade(GLUE_MUSIC_FADE_OUT_MS));
+        if handed_over {
+            // web_client: the fade is the banked mix's, on the output; the mixer's copy of the
+            // theme stops at once so it is not heard a second time under it.
+            info!(
+                "glue music: the world's load drained — the banked mix fades over \
+                 {GLUE_MUSIC_FADE_OUT_MS} ms"
+            );
+            h.stop(glue_cut());
+        } else {
+            info!("glue music: the world's load drained — {GLUE_MUSIC_FADE_OUT_MS} ms fade");
+            h.stop(mixer::fade(GLUE_MUSIC_FADE_OUT_MS));
+        }
         music.fading = true;
     }
     fade_glue_ambience(&mut music, glue_cut());
+}
+
+/// web_client: pod nacitaci obrazovkou vstupu do sveta stoji hlavni vlakno prohlizece i pres dve
+/// sekundy v kuse a hudba menu, ktera pres nacitani hraje dal, se pri beznem predstihu (80 ms)
+/// trha. Novy zvuk tam nezacina ([`SoundConfig::world_hold`]), takze vystup muze po tu dobu
+/// michat nekolik sekund dopredu. Kdyz se svet odkryje, namichana zasoba dozni sama (je to
+/// tataz hudba, jen uz namichana) a vse nove hraje hned.
+///
+/// Vraci `true`, kdyz zasoba prevzala doznivani hudby: volajici pak hudbu v mixu zastavi hned.
+#[cfg(target_arch = "wasm32")]
+fn hold_entry_mix(
+    music: &mut GlueMusic,
+    out: &mut SoundOutput,
+    covered: bool,
+    in_world: bool,
+) -> bool {
+    use std::time::Duration;
+    /// Prolnuti, kdyz hudba hraje dal (navrat do menu pod obrazovkou): zasoba se preskoci.
+    const SKIP_CROSSFADE: Duration = Duration::from_millis(250);
+
+    let Some(mixer_ref) = out.mixer.as_mut() else {
+        return false;
+    };
+    let streaming = music.handle.is_some() || music.ambience.is_some();
+    // Jednou zapnute drzeni vydrzi do konce obrazovky, i kdyz hudba mezitim dohraje.
+    let want = covered && in_world && (music.ahead || streaming);
+    if want == music.ahead {
+        return false;
+    }
+    music.ahead = want;
+    if want {
+        mixer_ref.hold_ahead(true);
+        return false;
+    }
+    if !covered && in_world {
+        mixer_ref.release_ahead(Duration::from_millis(GLUE_MUSIC_FADE_OUT_MS), Duration::ZERO)
+    } else {
+        mixer_ref.release_ahead(SKIP_CROSSFADE, SKIP_CROSSFADE);
+        false
+    }
 }
 
 /// The starvation watch over the held theme, and the handle's drop once it reaches `Stopped`.
@@ -349,6 +411,13 @@ fn watch_glue_music(
         info!("glue music: stream ended");
         music.handle = None;
         music.fading = false;
+        music.watch.reset();
+        return;
+    }
+    // web_client: a held mix renders in bursts ahead of the playhead, so the stream's position
+    // against wall time says nothing; the output counts its own underruns through the hold.
+    #[cfg(target_arch = "wasm32")]
+    if music.ahead {
         music.watch.reset();
         return;
     }

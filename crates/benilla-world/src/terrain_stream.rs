@@ -2,7 +2,7 @@
 //! the `AssetServer`, spawns its cells, collider, placements, MCLQ water and ground clutter, and
 //! publishes the residency the loading screen reads.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use bevy::platform::time::Instant;
 
@@ -141,6 +141,9 @@ pub struct TerrainStreamer {
     settled: bool,
     /// The off-grid focus tile last warned about, so the warning fires once per tile.
     off_grid_reported: Option<(i32, i32)>,
+    /// Tiles released since this map began streaming. A request for one of them is a reload, the
+    /// cost the keep band exists to avoid, and is logged.
+    released: HashSet<(i32, i32)>,
 }
 
 /// The map-global WMO's placement id: a WMO-only map has no ADT uniqueIds to collide with, and this
@@ -695,9 +698,9 @@ fn stream_terrain(
 
     // Unload stale tiles, at most `unload_budget` per frame and farthest first, since a whole row's
     // free wave is a frame spike; a cross-map swap is not budgeted, as the cover hides it.
-    // Deviation: a tile is released only one chunk past the outer window (`StreamWindow::keeps`),
-    // where the reference releases by window membership, because our reload is a re-decode and
-    // re-spawn, not a cheap async read.
+    // Deviation: a tile is released only past the keep band around the outer window
+    // (`StreamWindow::keeps`), where the reference releases by window membership, because our
+    // reload is a re-decode and re-spawn, not a cheap async read.
     let unload_budget = cfg.as_ref().map(|c| c.unload_budget).unwrap_or(1);
     let mut stale: Vec<(i32, i32)> = if tile_drop_disabled() {
         Vec::new()
@@ -734,6 +737,7 @@ fn stream_terrain(
             if let Some(gx) = staticgx.as_deref_mut() {
                 gx.release_owner(c);
             }
+            state.released.insert(c);
         }
     }
 
@@ -754,6 +758,12 @@ fn stream_terrain(
         }
         for (tx, ty) in fresh {
             activity.tiles_requested += 1;
+            if state.released.contains(&(tx, ty)) {
+                info!(
+                    "terrain: tile ({tx}, {ty}) reloads after its release — the viewer came back \
+                     over the keep band"
+                );
+            }
             state.tiles.insert(
                 (tx, ty),
                 TileState {
@@ -1083,6 +1093,7 @@ fn drop_streamed_world(
     if std::mem::take(&mut state.global_wmo) {
         release_placement(commands, placements, GLOBAL_WMO_UID, activity);
     }
+    state.released.clear();
     placements.materials.clear();
     // Cleared here, not by the flush's dead-key discard: tile keys repeat across maps, and the
     // new map's tiles are inserted this same frame. The same holds for the merge accumulators,

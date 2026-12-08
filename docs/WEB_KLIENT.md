@@ -363,6 +363,7 @@ Další přepínače (čas za zavináčem je sekunda od otevření stránky, př
 | `--cekej "net: in world as@30"` | ve 30. sekundě počká, až konzole stránky vypíše řádek s tímto textem (když už ho vypsala, nečeká), a o dobu čekání posune všechny další kroky i konec zkoušky. Scénář tak nezávisí na tom, jak dlouho se stránka stahuje. Nejdéle čeká `--cekej-nejdyl` sekund (výchozí 180) |
 | `--klavesa Enter@14` | stisk klávesy |
 | `--drz KeyW,2@40` | podržení klávesy na 2 sekundy (chůze dopředu) |
+| `--pohyb 100,212` | od 100. do 212. sekundy vodí hrdinu jako hráč v boji: běhá tam a zpět, na koncích se otáčí klávesami a při běhu se rozhlíží tažením myši, pomalu i prudce. Běží souběžně s ostatními kroky; do chatu se v té době nepíše. Třetí číslo je doba běhu rovně na začátku (`--pohyb 100,212,4`). Skrytý Chrome nedá stránce zámek kurzoru (v logu `WrongDocumentError … pointer lock`), pohled se otáčí i bez něj |
 | `--js "výraz@20"` | vyhodnotí výraz JavaScriptu na stránce a výsledek zapíše do logu |
 | `--skryj 40,115` | od 40. do 115. sekundy je v popředí jiná záložka, stránka je skrytá |
 | `--sirka`, `--vyska` | velikost okna |
@@ -372,7 +373,7 @@ Další přepínače (čas za zavináčem je sekunda od otevření stránky, př
 | `--odezva 30` | přidá ke každému dotazu HTTP 30 ms |
 | `--cpu 60,80` | od 60. do 80. sekundy zaznamená profil procesoru stránky: soubor `.cpuprofile` vedle logu (otevře ho záložka Performance v nástrojích Chrome) a do logu přehled funkcí, ve kterých mizí čas |
 | `--fps 60,80` | od 60. do 80. sekundy měří časy mezi snímky stránky a do logu zapíše počet snímků za sekundu, medián a nejdelší snímek (lze opakovat, úseky se nesmí překrývat) |
-| `--zaseky 84,244` | od 84. do 244. sekundy hledá záseky: snímky delší než 50 ms (jiný práh jako třetí číslo, `--zaseky 84,244,100`). U každého vypíše, kdy byl, jak dlouho trval, kolik z toho stránka pracovala a ve kterých funkcích klienta; nakonec součet přes všechny záseky. Profil uloží vedle logu jako `.zaseky.cpuprofile`. Nejde ve stejném úseku jako `--cpu`. Snímky stránky během pořizování snímku obrazovky (`--snimky`) nepočítá, jen je vypíše |
+| `--zaseky 84,244` | od 84. do 244. sekundy hledá záseky: snímky delší než 50 ms (jiný práh jako třetí číslo, `--zaseky 84,244,100`). U každého vypíše, kdy byl, jak dlouho trval, kolik z toho stránka pracovala a ve kterých funkcích klienta; nakonec součet přes všechny záseky. Profil uloží vedle logu jako `.zaseky.cpuprofile`. Nejde ve stejném úseku jako `--cpu`. Snímky stránky během pořizování snímku obrazovky (`--snimky`) nepočítá, jen je vypíše. Ve stejném úseku počítá i propady: snímky za sekundu po půlsekundách (totéž, co ukazatel v rohu stránky), medián, nejnižší půlsekundu a kolik jich spadlo pod 60 % mediánu (řádek `pulsekundy …`; jinou hranici ve snímcích za sekundu dá čtvrté číslo, `--zaseky 84,244,50,70`). K propadům vypíše, kolik milisekund na snímek stály jednotlivé funkce klienta v propadech, kolik za celé měření a rozdíl, seřazené podle rozdílu |
 | `--prepinac "<přepínač>"` | další přepínač pro Chrome (lze opakovat) |
 
 Přihlášení bez psaní: adresa `http://127.0.0.1:8090/?user=hdtest&pass=hdtest&char=Hdvalecnik`
@@ -563,7 +564,12 @@ node web/zkouska.mjs --url https://hd.test:8443/ --profil <nová složka> --seku
 - **Zvuk.** `sound/output/web.rs` (převzato z wenilly) je výstup přes Web Audio: mix se počítá na
   hlavním vlákně po kouscích 1024 vzorků a řadí se do přehrávání s předstihem 80 až 350 ms.
   Prohlížeč zvuk pustí až po prvním kliknutí nebo klávese. `window.__benilla_audio` ukazuje stav
-  (`underruns`, `lead_ms`, `state`, `peak`).
+  (`underruns`, `silence_ms`, `lead_ms`, `ahead_ms`, `hold`, `state`, `peak`). Po dobu načítací
+  obrazovky vstupu do světa, když hraje hudba menu, si výstup namíchá 6 s dopředu (`hold_ahead`),
+  protože načítání drží hlavní vlákno i stovky milisekund. Když načítání skončí, namíchaná zásoba
+  se 3 s ztlumí na vlastní sběrnici (`GainNode`) a téma v mixéru se utne, aby nehrálo dvakrát
+  (`release_ahead`); klient při tom napíše, kolik ticha zaznělo (`audio: held mix released: …
+  0 underrun(s), 0 ms of silence while held`).
 - **Nastavení spuštění.** Místo proměnných prostředí čte klient `window.__benilla_env` ze stránky
   a parametry adresy (`crate::webenv`): `WOW_HOST` je klíč `host`, `HD_ASSETS` je `hd_assets`.
 - **Uložený stav.** `Config.wtf`, uložené proměnné rozhraní a addonů (i `HeroDefense.lua`) a malé
@@ -695,8 +701,9 @@ Co zůstává:
   (`web/boot.js`, `boot-manifest.json`), a dekódováním hudby mimo hlavní vlákno
   (`sound/web_load.rs`); obojí je práce fáze 4. Server také u seznamu jmen hlásí
   `complete: false`, takže se klient na každý chybějící soubor ptá zvlášť (404 v logu).
-- **Zvuk při načítání** vypadává, protože hlavní vlákno čte soubory. Ve skryté záložce hudba po
-  chvíli ztichne.
+- **Zvuk při načítání** vypadává, protože hlavní vlákno čte soubory (pro načítací obrazovku
+  vstupu do světa opraveno 8. 12. 2026, odstavec Zvuk výše). Ve skryté záložce hudba po chvíli
+  ztichne.
 - **Dlouho skrytá záložka.** Po návratu klient zpracuje vše, co mezitím ze serveru přišlo;
   po minutách v běžící hře to může chvíli trvat. Delší skrytí než 75 s vyzkoušené není.
 - **Nevyzkoušeno:** víc hráčů najednou, delší hra než první vlna, obchod, kořist a talenty
@@ -904,3 +911,58 @@ Co zůstává:
 - Měření ruší jiná zátěž grafické karty. Když na stejném počítači běžela hra, klesl průměr ze
   114 až 119 na 74 až 89 snímků za sekundu a přibyly dva až šest snímků dlouhých 50 až 61 ms;
   příčinu od záseku klienta odliší výpis (práce rozložená do mnoha funkcí, žádná jedna dlouhá).
+
+### Propady snímků za boje (8. 12. 2026, changelog 39)
+
+Po opravě záseků hra běžela plynule, ale ukazatel v rohu při boji padal až na 40 snímků za
+sekundu: při běhání kolem vlny a rozhlížení. Jednotlivé snímky při tom byly krátké (pod 50 ms),
+takže je měření záseků nevidělo. Zkouška proto dostala scénář s pohybem (`web/zkousky/hra.mjs
+--boj`, [WEB_ZKOUSKA.md](WEB_ZKOUSKA.md), Boj s pohybem) a `--zaseky` počítá i půlsekundy pod
+60 % mediánu a porovnává čas funkcí na snímek v propadech s celým měřením.
+
+Příčiny byly dvě:
+
+1. **Ukazatele života přepisovaly sítě rozhraní.** Rozhraní se kreslí po dávkách: po sobě jdoucí
+   obdélníky se stejnou texturou jsou jedna síť, jedna entita a jedno kreslení; rozhraní hry jich
+   má kolem 1 650. `hero_defense/bars.rs` kreslil každý ukazatel zvlášť (plocha, ikona, hodiny,
+   písmo), textury se střídaly a každá jednotka tak přidala 5 až 10 dávek. Hloubka dávky se
+   počítala z jejího pořadí a z počtu všech dávek, takže kdykoli ukazatel přibyl nebo zmizel
+   z pohledu, změnila se hloubka všem a `ui_pass::rebuild_ui_mesh` přepsal všechny sítě. Oprava:
+   ukazatele se skládají ve čtyřech vrstvách přes všechny jednotky najednou (plochy, ikony
+   seřazené podle textury, hodiny, písmo); změna hloubky je jen zápis polohy dávky, síť se
+   nepřepisuje; dávky se stálým obsahem dostávají místa v zásobě sítí první, takže je dávky
+   ukazatelů neposouvají. Za boje se teď přepíše pár sítí na snímek (v průměru 4 až 7).
+2. **Řada dlaždic terénu se uvolňovala a načítala znovu.** Klient drží terén v okně ±26 chunků
+   kolem hrdiny a dlaždici uvolňoval, když z okna vyjela o jediný chunk (33 yd). Hrad stojí 20 yd
+   od místa, kde se okno posouvá o řadu dlaždic, takže hrdina, který za boje přeběhl 50 yd tam
+   a zpět, pokaždé řadu pěti dlaždic uvolnil a načetl. V prohlížeči se při načtení staví kolize
+   dlaždice na hlavním vlákně, 26 až 37 ms za každou (`browser collider build exceeded 8 ms`).
+   Oprava: v prohlížeči se dlaždice uvolní až osm chunků za oknem (`KEEP_BAND_CHUNKS`
+   v `terrain_stream/window.rs`; klient pro Windows zůstává na jednom). Znovunačtení uvolněné
+   dlaždice klient zapíše (`terrain: tile (x, y) reloads after its release`).
+
+Měření (skrytý Chrome, místní hra, okno 1917×915, karta nevytížená ničím jiným; staré sestavení
+je to z changelogu 36 s opravou zvuku):
+
+| Scénář | Staré | Nové |
+|---|---|---|
+| `--boj`: medián / nejnižší půlsekunda / propady | 121 / 63 / 10 z 309 | 142 / 83 / 2 z 310 |
+| `--boj`: práce na snímek celkově a v propadech | 8,1 a 14,6 ms | 6,9 a 11,9 ms |
+| `--boj --daleko`: medián / nejnižší / propady | 109 / 48 / 13 z 309 | 106 / 66 / 0 z 310 |
+| `--boj --daleko`: stavby kolize terénu v měřeném úseku | 7 | 0 |
+| `DEV;stress` (896 věží, 280 nepřátel): snímků za sekundu, medián snímku | 17,5, 55,6 ms | 19,7, 50,0 ms |
+
+Řádek `--boj` u nového sestavení je měřený na sestavení jen s úpravou rozhraní (bez úpravy
+terénu, která se v tomto scénáři neprojeví).
+
+Co zůstává:
+
+- **Skutečná hra v okně není změřená.** Hlášených 34 snímků za sekundu (vlna 5, 18 nepřátel,
+  otevřená okna Poškození a Statistiky) se ve zkoušce napodobit nepovedlo; skrytý Chrome kreslí
+  bez omezení obnovovací frekvencí a zkouška má lehčí scénu.
+- **Změna stálé části rozhraní pořád přepíše 850 až 1 550 sítí najednou** (při boji zhruba jednou
+  za sekundu). `?ui_mesh_stat=1` v adrese vypisuje každých 5 s, kolik sítí se přepsalo.
+- **V propadech, které zbyly, přibývá čas ve skriptech rozhraní** (Lua při událostech hry,
+  rozložení oken) a ve skládání rozhraní (`paint_extract`).
+- **Širší pás terénu drží v paměti až o řadu dlaždic víc** na každé straně; kolik paměti to
+  stojí, změřené není.

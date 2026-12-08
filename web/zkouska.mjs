@@ -31,7 +31,15 @@
 // stranka pracovala a ve kterych funkcich klienta; nakonec soucet pres vsechny zaseky. Zasek
 // s malou praci znamena, ze stranka cekala na prohlizec, typicky na preklad shaderu. Profil se
 // ulozi vedle logu jako .zaseky.cpuprofile. Nejde ve stejnem useku jako --cpu. Snimky stranky
-// behem porizovani snimku obrazovky (--snimky) se nepocitaji: foceni samo stranku zdrzi),
+// behem porizovani snimku obrazovky (--snimky) se nepocitaji: foceni samo stranku zdrzi.
+// K tomu vzdy vypise pulsekundy: snimky za sekundu po pulsekundach, stejne jako ukazatel v rohu
+// stranky, tedy median, nejnizsi hodnotu a propady pod 60 % medianu (jinou hranici ve snimcich
+// za sekundu da ctvrte cislo, --zaseky 84,244,50,70), a co hlavni vlakno v propadech delalo
+// oproti celemu mereni),
+// --pohyb 134,234 (od 134. do 234. sekundy vodi hrdinu jako hrac v boji: beha tam a zpet, na
+// koncich se otaci klavesami a pri behu se rozhlizi tazenim mysi, pomalu i prudce. Bezi soubezne
+// s ostatnimi kroky; do chatu se v te dobe nepise. Treti cislo je sekunda behu rovne na zacatku,
+// --pohyb 134,234,4),
 // --prepinac "<prepinac Chrome>" (lze opakovat; treba --prepinac "--host-resolver-rules=MAP
 // hd.test 127.0.0.1" pro jmeno, ktere vede na tento pocitac, nebo
 // --prepinac "--ignore-certificate-errors-spki-list=<otisk klice>", po kterem Chrome bere vlastni
@@ -108,6 +116,12 @@ const rychlost = Number(arg('rychlost', '0'));
 const odezva = Number(arg('odezva', '0'));
 const cpu = arg('cpu', '');
 const zaseky = arg('zaseky', '');
+const pohyby = argy('pohyb').map((t) => {
+  const [od, az, rovne] = t.split(',').map(Number);
+  return { od, az, rovne: rovne || 0 };
+});
+// Kroky, ktere bezi soubezne s ostatnimi (--pohyb); zkouska na ne pred koncem pocka.
+const soubezne = [];
 const mereniSnimku = argy('fps').map((t) => {
   const [od, az] = t.split(',').map(Number);
   return { od, az };
@@ -350,6 +364,85 @@ const udalosti = [
     await posli('Input.dispatchKeyEvent', { type: 'keyUp', ...zaklad });
     zapis(`${cas()} [zkouska] drzeni ${d.code} ${d.jakDlouho} s`);
   } })),
+  ...pohyby.map((p) => ({ s: p.od, f: async () => {
+    // Hrdina v boji: beh tam a zpet s otockou na koncich a rozhlizeni mysi. Klavesy se drzi
+    // (rawKeyDown bez opakovani), mys se taha s tlacitkem: levym se toci jen pohled, pravym
+    // i hrdina. Jeden okruh trva 12 s:
+    //   0-3 s   beh rovne, pohled se pomalu houpe (leve tlacitko)
+    //   3-4 s   otocka klavesou A za behu
+    //   4-7 s   beh zpet, v 5. s prudke ohlednuti a zpet (leve tlacitko, 0,25 s tam, 0,25 s zpet)
+    //   7-8 s   otocka klavesou D za behu
+    //   8-12 s  beh rizeny mysi (prave tlacitko): oblouk vlevo a vpravo, na konci prudke otoceni
+    const klavesa = (code) => {
+      const vk = code.charCodeAt(3);
+      return { key: code.slice(3).toLowerCase(), code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+    };
+    const drzene = new Set();
+    const stiskni = async (code) => { if (!drzene.has(code)) { drzene.add(code); await posli('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...klavesa(code) }); } };
+    const pust = async (code) => { if (drzene.delete(code)) await posli('Input.dispatchKeyEvent', { type: 'keyUp', ...klavesa(code) }); };
+    // Mys: stred okna, tah se pocita od nej. `tlacitko` je 'left', 'right' nebo null (pustene).
+    const stred = { x: Math.round(sirka / 2), y: Math.round(vyska * 0.4) };
+    let tlacitko = null;
+    let mys = { ...stred };
+    const maska = (t) => (t === 'left' ? 1 : t === 'right' ? 2 : 0);
+    const mysDo = async (chci, x, y) => {
+      if (chci !== tlacitko) {
+        if (tlacitko) await posli('Input.dispatchMouseEvent', { type: 'mouseReleased', x: mys.x, y: mys.y, button: tlacitko, buttons: 0, clickCount: 1 });
+        mys = { ...stred };
+        if (chci) {
+          await posli('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mys.x, y: mys.y, button: 'none', buttons: 0 });
+          await posli('Input.dispatchMouseEvent', { type: 'mousePressed', x: mys.x, y: mys.y, button: chci, buttons: maska(chci), clickCount: 1 });
+        }
+        tlacitko = chci;
+      }
+      if (chci && (x !== mys.x || y !== mys.y)) {
+        mys = { x, y };
+        await posli('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: chci, buttons: maska(chci) });
+      }
+    };
+    // Vychyleni mysi od stredu v bodech v case `t` okruhu a ktere tlacitko se drzi.
+    const okruh = (t) => {
+      if (t < 3) return { klavesy: ['KeyW'], mys: 'left', dx: 160 * Math.sin((t / 3) * 2 * Math.PI) };
+      if (t < 4) return { klavesy: ['KeyW', 'KeyA'], mys: null, dx: 0 };
+      if (t < 7) {
+        // Prudke ohlednuti: 500 bodu za ctvrt sekundy a zpet.
+        const u = t - 5;
+        const dx = u < 0 || u > 0.5 ? 0 : 500 * (u < 0.25 ? u / 0.25 : (0.5 - u) / 0.25);
+        return { klavesy: ['KeyW'], mys: 'left', dx };
+      }
+      if (t < 8) return { klavesy: ['KeyW', 'KeyD'], mys: null, dx: 0 };
+      // Rizeni mysi: oblouk vlevo, vpravo a v 11. sekunde prudke otoceni o 600 bodu.
+      const u = t - 8;
+      const dx = u < 3 ? 220 * Math.sin((u / 3) * 2 * Math.PI) : 600 * Math.min(1, (u - 3) / 0.3);
+      return { klavesy: ['KeyW'], mys: 'right', dx };
+    };
+    const beh = (async () => {
+      const zacal = Date.now();
+      const trva = (p.az - p.od) * 1000;
+      zapis(`${cas()} [zkouska] pohyb: hrdina beha a rozhlizi se ${p.az - p.od} s`);
+      try {
+        if (p.rovne > 0) {
+          await stiskni('KeyW');
+          await cekej(p.rovne * 1000);
+        }
+        const odOkruhu = Date.now();
+        while (Date.now() - zacal < trva) {
+          const k = okruh(((Date.now() - odOkruhu) / 1000) % 12);
+          for (const code of ['KeyW', 'KeyA', 'KeyD']) await (k.klavesy.includes(code) ? stiskni(code) : pust(code));
+          await mysDo(k.mys, Math.round(stred.x + k.dx), stred.y);
+          await cekej(16);
+        }
+      } catch (e) {
+        zapis(`${cas()} [zkouska] pohyb selhal: ${e.message}`);
+      }
+      try {
+        await mysDo(null, stred.x, stred.y);
+        for (const code of [...drzene]) await pust(code);
+      } catch {}
+      zapis(`${cas()} [zkouska] pohyb: konec`);
+    })();
+    soubezne.push(beh);
+  } })),
   ...skryti.flatMap((k) => {
     // Nova zalozka jde do popredi a nase stranka je skryta; `activate` ji vrati.
     let jina = null;
@@ -454,7 +547,7 @@ const udalosti = [
     // Zaseky: snimky delsi nez prah a co v nich hlavni vlakno delalo. Stranka si zapisuje casy
     // snimku, Chrome k tomu profil procesoru; obe casove osy spoji znacka (funkce `__hd_znacka`,
     // ktera par milisekund pocita a vrati svuj cas na strance, v profilu je videt podle jmena).
-    const [od, az, prahArg] = zaseky.split(',').map(Number);
+    const [od, az, prahArg, propadArg] = zaseky.split(',').map(Number);
     const prah = prahArg || 50;
     const znacka = `(function __hd_znacka() { const a = performance.now(); let x = 0; while (performance.now() - a < 6) x += 1; return JSON.stringify([a, performance.now(), performance.timeOrigin]); })()`;
     const vyhodnot = async (vyraz) => JSON.parse(hodnota((await posli('Runtime.evaluate', { expression: vyraz, returnByValue: true })).result));
@@ -527,6 +620,88 @@ const udalosti = [
           while (a < b) { const m = (a + b) >> 1; if (ts[m] < us) a = m + 1; else b = m; }
           return a;
         };
+        // Co hlavni vlakno delalo mezi dvema casy stranky (ms): pricte cas funkci do `celkem`
+        // (funkce i to, co vola) a `vlastni` (jen funkce sama) a vrati praci v mikrosekundach.
+        const secti = (odMs, doMs, celkem, vlastni) => {
+          const zac = odMs * 1000 + posun;
+          const kon = doMs * 1000 + posun;
+          let zabrano = 0;
+          for (let k = Math.max(0, hledej(zac) - 1); k < n && ts[k] < kon; k++) {
+            const us = Math.min(ts[k + 1], kon) - Math.max(ts[k], zac);
+            if (us <= 0) continue;
+            const z = zasobnik(profile.samples[k]);
+            if (z[0] === '(idle)') continue;
+            zabrano += us;
+            vlastni.set(z[0], (vlastni.get(z[0]) || 0) + us);
+            for (const j of z) celkem.set(j, (celkem.get(j) || 0) + us);
+          }
+          return zabrano;
+        };
+        const pulsekundy = () => {
+          // Snimky za sekundu po pulsekundach, jako ukazatel v rohu stranky (`ukazatelSnimku`
+          // ve web/index.html): okno se zavre prvnim snimkem po 500 ms.
+          const okna = [];
+          let zacOkna = casy[0];
+          let snimku = 0;
+          let nejdelsi = 0;
+          for (let i = 1; i < casy.length; i++) {
+            snimku += 1;
+            nejdelsi = Math.max(nejdelsi, casy[i] - casy[i - 1]);
+            if (casy[i] - zacOkna >= 500) {
+              const foto = fotoCasy.some(([a, b]) => zacOkna <= b + 30 && casy[i] >= a - 30);
+              if (!foto) okna.push({ od: zacOkna, az: casy[i], fps: (snimku * 1000) / (casy[i] - zacOkna), snimku, nejdelsi });
+              zacOkna = casy[i];
+              snimku = 0;
+              nejdelsi = 0;
+            }
+          }
+          if (okna.length < 4) return;
+          const serazene = okna.map((o) => o.fps).sort((a, b) => a - b);
+          const median = serazene[Math.floor(serazene.length / 2)];
+          const hranice = propadArg || 0.6 * median;
+          const propady = okna.filter((o) => o.fps < hranice).sort((a, b) => a.fps - b.fps);
+          const nejnizsi = okna.reduce((a, b) => (b.fps < a.fps ? b : a));
+          zapis(`${cas()} [zkouska] pulsekundy ${od}-${az} s: median ${median.toFixed(0)} snimku za sekundu, nejnizsi ${nejnizsi.fps.toFixed(0)} v ${sekunda(nejnizsi.od).trim()} s, `
+            + `pod ${hranice.toFixed(0)} (${propadArg ? 'zadana hranice' : '60 % medianu'}) ${propady.length} z ${okna.length} pulsekund`);
+          const celkemVse = new Map();
+          const vlastniVse = new Map();
+          const praceVse = secti(casy[0], casy[casy.length - 1], celkemVse, vlastniVse);
+          const dobaVse = (casy[casy.length - 1] - casy[0]) * 1000;
+          const snimkuVse = casy.length - 1;
+          if (!propady.length) {
+            zapis(`${cas()} [zkouska] pulsekundy: hlavni vlakno pracovalo ${(100 * praceVse / dobaVse).toFixed(0)} % casu mereni, ${(praceVse / 1000 / snimkuVse).toFixed(1)} ms na snimek`);
+            return;
+          }
+          const celkemP = new Map();
+          const vlastniP = new Map();
+          let praceP = 0;
+          let dobaP = 0;
+          const radkyP = [];
+          for (const o of propady) {
+            const c = new Map();
+            const prace = secti(o.od, o.az, c, vlastniP);
+            for (const [j, us] of c) celkemP.set(j, (celkemP.get(j) || 0) + us);
+            praceP += prace;
+            dobaP += (o.az - o.od) * 1000;
+            if (radkyP.length < 12) {
+              radkyP.push(`  v ${sekunda(o.od)} s: ${o.fps.toFixed(0).padStart(3)} snimku za sekundu (${o.snimku} snimku, nejdelsi ${o.nejdelsi.toFixed(0)} ms, prace ${(100 * prace / ((o.az - o.od) * 1000)).toFixed(0)} %)`);
+            }
+          }
+          zapis(radkyP.join('\n') + (propady.length > radkyP.length ? `\n  a dalsich ${propady.length - radkyP.length}` : ''));
+          // Prace funkce na jeden snimek: v propadech a za cele mereni. Podil na case nic
+          // nerekne, klient bez omezeni snimku pracuje porad; co snimek prodlouzilo, je videt
+          // az v milisekundach na snimek. Co v propadech narostlo nejvic, to je brzdi; kdyz je
+          // prace v propadech malo, ceka stranka na prohlizec nebo grafickou kartu.
+          const snimkuP = propady.reduce((a, o) => a + o.snimku, 0);
+          const tabulka = (mapaP, mapaVse, kolik, filtr) => [...mapaP.entries()].filter(([j]) => filtr(j))
+            .map(([j, us]) => ({ j, p: us / 1000 / snimkuP, v: (mapaVse.get(j) || 0) / 1000 / snimkuVse }))
+            .sort((a, b) => (b.p - b.v) - (a.p - a.v)).slice(0, kolik)
+            .map((r) => `${r.p.toFixed(2).padStart(7)} ${r.v.toFixed(2).padStart(7)} ${(r.p - r.v).toFixed(2).padStart(7)}  ${zkrat(r.j)}`).join('\n');
+          zapis(`${cas()} [zkouska] propady: hlavni vlakno pracovalo ${(100 * praceP / dobaP).toFixed(0)} % casu propadu (za cele mereni ${(100 * praceVse / dobaVse).toFixed(0)} %), `
+            + `na snimek ${(praceP / 1000 / snimkuP).toFixed(1)} ms v propadech a ${(praceVse / 1000 / snimkuVse).toFixed(1)} ms celkove. `
+            + `Milisekundy na snimek v propadech, celkove a rozdil, razeno podle rozdilu (funkce i to, co volaji):\n${tabulka(celkemP, celkemVse, 45, zajimave)}`);
+          zapis(`${cas()} [zkouska] propady: vlastni cas funkci, ms na snimek v propadech, celkove a rozdil:\n${tabulka(vlastniP, vlastniVse, 30, () => true)}`);
+        };
         const vsechny = new Map();
         const vsechnyVlastni = new Map();
         let pocet = 0;
@@ -569,12 +744,16 @@ const udalosti = [
           + `(${casy.length} snimku, rozdil znacek ${posuny.length > 1 ? ((posuny[1] - posuny[0]) / 1000).toFixed(1) : '?'} ms)`
           + `${priFoceni.length ? `; dalsich ${priFoceni.length} pri snimku obrazovky zkousky se nepocita` : ''}; profil ${soubor}`);
         if (priFoceni.length) zapis(priFoceni.join('\n'));
-        if (!pocet) return;
+        if (!pocet) {
+          pulsekundy();
+          return;
+        }
         zapis(radky.join('\n'));
         const prehled = (mapa, kolik, filtr) => [...mapa.entries()].filter(([j]) => filtr(j)).sort((a, b) => b[1] - a[1]).slice(0, kolik)
           .map(([j, us]) => `${(us / 1000).toFixed(0).padStart(7)} ms ${(100 * us / prace).toFixed(1).padStart(5)} %  ${zkrat(j)}`).join('\n');
         zapis(`${cas()} [zkouska] zaseky: prace ve vsech zasecich ${(prace / 1000).toFixed(0)} ms, funkce i to, co volaji:\n${prehled(vsechny, 40, zajimave)}`);
         zapis(`${cas()} [zkouska] zaseky: vlastni cas funkci:\n${prehled(vsechnyVlastni, 25, () => true)}`);
+        pulsekundy();
       } },
     ];
   })() : []),
@@ -596,6 +775,7 @@ for (const u of udalosti) {
 }
 const zbyva = sekund * 1000 + zdrzeni - (Date.now() - zacatek);
 if (zbyva > 0) await cekej(zbyva);
+await Promise.all(soubezne);
 try {
   const gpu = await posli('Runtime.evaluate', { expression: `(async () => { if (!navigator.gpu) return 'navigator.gpu chybi'; const a = await navigator.gpu.requestAdapter(); if (!a) return 'zadny adapter'; const i = a.info || {}; return 'adapter: ' + (i.vendor || '?') + ' ' + (i.architecture || '') + ' ' + (i.description || ''); })()`, awaitPromise: true, returnByValue: true });
   zapis(`${cas()} [zkouska] WebGPU ${gpu.result.value}`);

@@ -714,8 +714,6 @@ impl StoredRun {
     fn translation_miss_reason(&self, new: &StoredRun) -> &'static str {
         if self.key != new.key {
             "key"
-        } else if self.z_bits != new.z_bits {
-            "z"
         } else if self.positions.len() != new.positions.len() {
             "len"
         } else if self.indices != new.indices {
@@ -729,9 +727,11 @@ impl StoredRun {
         }
     }
 
+    /// `z_bits` is not compared: paint depth rides the batch entity's `Transform`, never the mesh,
+    /// so a run that only changed depth (the run count changed around it) is a `Some(ZERO)` whose
+    /// caller rewrites the `Transform` alone.
     fn translation_from(&self, new: &StoredRun) -> Option<Vec2> {
         if self.key != new.key
-            || self.z_bits != new.z_bits
             || self.positions.len() != new.positions.len()
             || self.positions.is_empty()
             || self.indices != new.indices
@@ -942,6 +942,25 @@ static UI_DIFF: std::sync::LazyLock<bool> =
 static UI_PROBE: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var("WOW_UI_PROBE").as_deref() == Ok("1"));
 
+/// `WOW_UI_MESH_STAT=1` (in the browser the page's `?ui_mesh_stat=1`): a line every five seconds
+/// on how much of the UI's mesh the rebuilds rewrote. Unlike `WOW_UI_COST` it reads through
+/// [`crate::webenv`], so it works in the page, and it times nothing.
+static UI_MESH_STAT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    crate::webenv::var("WOW_UI_MESH_STAT").as_deref() == Some("1")
+});
+
+/// What [`UI_MESH_STAT`] sums between two of its lines.
+#[derive(Default)]
+struct MeshStat {
+    since: Option<bevy::platform::time::Instant>,
+    frames: u32,
+    rebuilds: u32,
+    quads: u64,
+    runs: u64,
+    rewrites: u64,
+    most_rewrites: usize,
+}
+
 /// A rebuild's render-side cost, phases in µs: the sort, clip, split and mesh writes that the
 /// script-side `[ui-cost]` phases do not see. Its own resource, not a `UiFrameCost` field: the two
 /// systems are unordered in `Update`, and whichever ran second would wipe a shared field.
@@ -968,7 +987,28 @@ fn rebuild_ui_mesh(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut mesh_cost: ResMut<UiMeshCost>,
     cost_wanted: Res<crate::ui_script::UiCostWanted>,
+    mut stat: Local<MeshStat>,
 ) {
+    if *UI_MESH_STAT {
+        stat.frames += 1;
+        let since = *stat
+            .since
+            .get_or_insert_with(bevy::platform::time::Instant::now);
+        let secs = since.elapsed().as_secs_f32();
+        if secs >= 5.0 {
+            let n = stat.rebuilds.max(1) as f32;
+            info!(
+                "ui mesh: {} frames in {secs:.1} s, {} rebuilds — per rebuild {:.0} quads in {:.1} runs, {:.1} meshes rewritten (most {})",
+                stat.frames,
+                stat.rebuilds,
+                stat.quads as f32 / n,
+                stat.runs as f32 / n,
+                stat.rewrites as f32 / n,
+                stat.most_rewrites,
+            );
+            *stat = MeshStat::default();
+        }
+    }
     // Forget the materials of removed images first, before any early return, since a missed read
     // leaks: a cached material holds a strong image handle and, prepared, its GPU texture.
     // `Removed`, not `Unused`: this cache is itself a strong handle, so `Unused` never fires for a
@@ -1109,6 +1149,8 @@ fn rebuild_ui_mesh(
     };
     // Per run: its quad count, and the one overlay when that is the whole run.
     let mut run_members: Vec<(u32, Option<usize>)> = Vec::new();
+    // Per run: whether any base-lane quad is in it.
+    let mut run_has_base: Vec<bool> = Vec::new();
     // Base quad → (run, first vertex), turned into slots once the empty runs are dropped.
     let mut placed: Vec<Option<(u32, u32)>> = vec![None; q.quads.len()];
     let n_sorted = sorted.len();
@@ -1173,6 +1215,12 @@ fn rebuild_ui_mesh(
         if !same_run {
             runs.push(Run::new(texture, q));
             run_members.push((0, None));
+            run_has_base.push(false);
+        }
+        if base_index.is_some() {
+            if let Some(has) = run_has_base.last_mut() {
+                *has = true;
+            }
         }
         if let Some(m) = run_members.last_mut() {
             m.0 += 1;
@@ -1217,7 +1265,14 @@ fn rebuild_ui_mesh(
     let mut n_rewrites = 0usize;
     let mut run_slot: Vec<Option<u32>> = vec![None; runs.len()];
     let mut overlay_slots: Vec<Option<u32>> = vec![None; q.overlays.len()];
-    for (i, run) in runs.into_iter().enumerate() {
+    // Slot order is not paint order (that is `z`, from the run's index): runs holding base-lane
+    // quads take the first slots and runs of the append lane alone the ones after. The append
+    // lane changes its run count freely (a unit's bar enters the view, a floating number ends),
+    // and in paint order that shifted every later run onto another slot's mesh: each compared
+    // against a stranger and was rewritten, the whole UI in one frame.
+    let mut order: Vec<(usize, Run)> = runs.into_iter().enumerate().collect();
+    order.sort_by_key(|(i, _)| !run_has_base[*i]);
+    for (i, run) in order {
         if run.indices.is_empty() {
             continue;
         }
@@ -1309,7 +1364,7 @@ fn rebuild_ui_mesh(
         let pan = pools
             .stored
             .get(used)
-            .and_then(|prev| prev.translation_from(&stored).map(|d| (d, prev.z_bits)));
+            .and_then(|prev| prev.translation_from(&stored));
         while pools.slot_base.len() <= used {
             pools.slot_base.push(None);
         }
@@ -1320,7 +1375,7 @@ fn rebuild_ui_mesh(
         if let Some((o, _)) = sole {
             overlay_slots[o] = Some(used as u32);
         }
-        if let Some((d, z_bits)) = pan {
+        if let Some(d) = pan {
             // Panned: the mesh, and the base its lone overlay was written at, stand.
             if sole.is_none() {
                 pools.slot_base[used] = None;
@@ -1340,12 +1395,13 @@ fn rebuild_ui_mesh(
                 }
             }
             let d = SlotPan::moved(d);
-            if pools.offsets[used] != d {
+            // A new depth alone (the run count changed) is the same one `Transform` write.
+            let deeper = pools.stored[used].z_bits != stored.z_bits;
+            pools.stored[used].z_bits = stored.z_bits;
+            if pools.offsets[used] != d || deeper {
                 pools.offsets[used] = d;
                 if let Some(&entity) = pools.entities.get(used) {
-                    commands
-                        .entity(entity)
-                        .insert(d.transform(f32::from_bits(z_bits)));
+                    commands.entity(entity).insert(d.transform(z));
                 }
             }
             used += 1;
@@ -1457,6 +1513,13 @@ fn rebuild_ui_mesh(
         .into_iter()
         .map(|p| p.and_then(|(run, vertex)| run_slot[run as usize].map(|slot| (slot, vertex))))
         .collect();
+    if *UI_MESH_STAT {
+        stat.rebuilds += 1;
+        stat.quads += n_sorted as u64;
+        stat.runs += used as u64;
+        stat.rewrites += n_rewrites as u64;
+        stat.most_rewrites = stat.most_rewrites.max(n_rewrites);
+    }
     if cost_on {
         let us_write = lap();
         *mesh_cost = UiMeshCost {
@@ -1898,6 +1961,104 @@ mod tests {
         app.world_mut().resource_mut::<UiQuads>().overlays = vec![red];
         app.update();
         assert!(app.world().resource::<UiMeshCost>().rebuilt);
+    }
+
+    /// The append lane gaining a run (a unit's bar entering the view) rewrites that run alone:
+    /// the base lane's runs keep their slots and meshes and only their depth moves, and the paint
+    /// order is the sorted one whatever the slots are.
+    #[test]
+    fn a_new_overlay_run_rewrites_no_base_mesh() {
+        let mut app = rebuild_app();
+        app.world_mut()
+            .resource_mut::<crate::ui_script::UiCostWanted>()
+            .0 = true;
+        let (grey, red, green, blue) = (
+            [0.5, 0.5, 0.5, 1.0],
+            [1.0, 0.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 1.0],
+            [0.0, 0.0, 1.0, 1.0],
+        );
+        {
+            // Three base runs, split by their material flags: the harness's plain quad, an
+            // additive one and a circular one over it.
+            let mut quads = app.world_mut().resource_mut::<UiQuads>();
+            quads.quads[0].color = grey;
+            quads.quads.push(UiQuad {
+                rect: Rect::new(0.0, 100.0, 64.0, 164.0),
+                additive: true,
+                color: red,
+                z_key: 10,
+                ..default()
+            });
+            quads.quads.push(UiQuad {
+                rect: Rect::new(0.0, 200.0, 64.0, 264.0),
+                circular: true,
+                color: green,
+                z_key: 11,
+                ..default()
+            });
+            quads.dirty = true;
+        }
+        app.update();
+        assert_eq!(batches(&mut app), 3);
+        let mesh_ids = |app: &mut App| -> Vec<AssetId<Mesh>> {
+            let mut rows: Vec<(f32, AssetId<Mesh>)> = app
+                .world_mut()
+                .query_filtered::<(&Mesh2d, &Transform), With<UiQuadBatch>>()
+                .iter(app.world())
+                .map(|(m, t)| (t.translation.z, m.0.id()))
+                .collect();
+            rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+            rows.into_iter().map(|(_, id)| id).collect()
+        };
+        let base = mesh_ids(&mut app);
+
+        // An overlay under the two upper base runs, in a run of its own (desaturated).
+        let bar = UiQuad {
+            rect: Rect::new(300.0, 300.0, 362.0, 311.0),
+            desaturated: true,
+            color: blue,
+            z_key: 5,
+            ..default()
+        };
+        app.world_mut().resource_mut::<UiQuads>().overlays = vec![bar.clone()];
+        app.update();
+        let cost = app.world().resource::<UiMeshCost>().clone();
+        assert!(cost.rebuilt);
+        assert_eq!((cost.runs, cost.rewrites), (4, 1), "only the new run");
+        let paint: Vec<[f32; 4]> = batch_paint(&mut app)
+            .into_iter()
+            .map(|(_, tag, _)| tag)
+            .map(|tag| {
+                [grey, red, green, blue]
+                    .into_iter()
+                    .find(|c| tint_tag(*c) == tag)
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(paint, [grey, blue, red, green], "painted in sorted order");
+        let with_bar = mesh_ids(&mut app);
+        assert_eq!(
+            [with_bar[0], with_bar[2], with_bar[3]],
+            [base[0], base[1], base[2]],
+            "the base runs kept their meshes"
+        );
+
+        // The overlay moving and resizing rewrites its own run only.
+        let mut wider = bar.clone();
+        wider.rect.max.x += 20.0;
+        app.world_mut().resource_mut::<UiQuads>().overlays = vec![wider];
+        app.update();
+        let cost = app.world().resource::<UiMeshCost>().clone();
+        assert_eq!((cost.runs, cost.rewrites), (4, 1));
+
+        // Gone again: nothing is rewritten, and the base runs still paint in order.
+        app.world_mut().resource_mut::<UiQuads>().overlays.clear();
+        app.update();
+        let cost = app.world().resource::<UiMeshCost>().clone();
+        assert!(cost.rebuilt);
+        assert_eq!((cost.runs, cost.rewrites), (3, 0));
+        assert_eq!(mesh_ids(&mut app), base);
     }
 
     /// The player arrow turns one overlay quad alone in its run: its batch spins on the entity's

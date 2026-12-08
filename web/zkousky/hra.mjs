@@ -26,6 +26,18 @@
 //   --bez-shaderu          pred behem smaze z profilu ulozene prelozene shadery (hrac hraje poprve)
 //   --dotaz "&shadery=0"   pripona adresy stranky (vypinace oprav: shadery=0, cteni=0, zasoba=smaz)
 //   --zaseku <n>           kolik snimku nad 50 ms smi byt ve 160 s hry; vychozi 3
+//   --boj                  hrdina za vln 1 az 9 beha kolem sve jednotky uprostred boje, otaci
+//                          se a rozhlizi mysi (misto ctyr kratkych podrzeni klaves). Hleda
+//                          propady snimku pri pohybu a zmenach pohledu.
+//                          Nesmrtelnost spravce hry (.cheat god on) ho pred hrou neochrani
+//                          uplne: kolem 8. vlny obvykle padne a do konce kola lezi.
+//   --daleko               s --boj: hrdina postavi sest jednotek za behu rovne a boj vede asi
+//                          90 yd od hradu, kde pri behani prechazi hranici dlazdic terenu.
+//                          Hlida, ze klient pri tom teren neuvolnuje a nenacita znovu.
+//   --propadu <n>          kolik pulsekund smi spadnout pod 60 % medianu snimku za sekundu;
+//                          vychozi 6
+//   --ticho <ms>           kolik ticha smi zaznit pri nacitaci obrazovce vstupu do sveta;
+//                          vychozi 100
 //   --chrome <cesta>       jiny Chrome nebo Edge
 //   -- <dalsi>             vse za dvema pomlckami jde beze zmeny do web/zkouska.mjs
 //
@@ -61,6 +73,10 @@ const jmeno = arg('jmeno', 'hra');
 const vystup = resolve(arg('vystup', join(tmpdir(), 'hd-web-zkouska')));
 const profil = resolve(arg('profil', join(tmpdir(), 'hd-web-zkouska-profil')));
 const limitZaseku = Number(arg('zaseku', '3'));
+const limitPropadu = Number(arg('propadu', '6'));
+const limitTicha = Number(arg('ticho', '100'));
+const boj = ma('boj');
+const daleko = ma('daleko');
 const jenVyhodnotit = arg('vyhodnot', '');
 
 // Okno ma pevnou velikost: souradnice kliknuti v menu plati jen pro ni.
@@ -87,6 +103,13 @@ const ZNAME_CHYBY = [
   /favicon\.ico/,
   // Klik mysi ve skrytem okne: prohlizec neumi presunout kurzor.
   /could not set cursor position/,
+];
+
+// Vyjimky stranky, ktere jsou i u hry, ktera prosla.
+const ZNAME_VYJIMKY = [
+  // Rozhlizeni mysi (--boj): klient si pri drzenem tlacitku rekne o zamek kurzoru a skryty Chrome
+  // ho neda. Pohled se otaci i bez nej.
+  /WrongDocumentError: The root document of this element is not valid for pointer lock/,
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -118,7 +141,7 @@ function vyhodnot(logCesta, kodZkousky) {
     dobehla ? `${dobehla.s.toFixed(0)} s` : 'log konci drive, nez mel (spadl prohlizec nebo zkouska)');
 
   // 2. Stranka nespadla a nevyhodila vyjimku.
-  const pady = vsechny(/^\[PAD\]|^\[VYJIMKA\]|panicked at|RuntimeError: unreachable/);
+  const pady = vsechny(/^\[PAD\]|^\[VYJIMKA\]|panicked at|RuntimeError: unreachable/).filter((r) => !ZNAME_VYJIMKY.some((z) => z.test(r.t)));
   over(pady.length === 0, 'stranka bez padu a vyjimek',
     pady.length ? `${pady.length}x, prvni: ${pady[0].t.slice(0, 160)}` : '');
 
@@ -203,7 +226,37 @@ function vyhodnot(logCesta, kodZkousky) {
       + (delky.length ? `, nejdelsi ${Math.max(...delky)} ms` : '') + `, prumer ${(snimku / doba).toFixed(0)} snimku za sekundu`);
   }
 
-  // 13. Chyby klienta a site, ktere u prosle hry nejsou.
+  // 13. Propady snimku: pulsekundy, ve kterych ukazatel v rohu stranky spadne pod 60 % medianu.
+  // Jednotlivy snimek pri nich muze byt kratky (pod 50 ms), takze je bod Zaseky nevidi.
+  const pulsekundy = najdi(/^\[zkouska\] pulsekundy \d+-\d+ s: median (\d+) snimku za sekundu, nejnizsi (\d+) v ([0-9.]+) s, pod (\d+) \([^)]*\) (\d+) z (\d+) pulsekund/);
+  if (!pulsekundy) {
+    zapis('CHYBA', 'propady snimku', 'vysledek mereni v logu chybi');
+  } else {
+    const propadu = Number(pulsekundy.m[5]);
+    over(propadu <= limitPropadu, 'propady snimku', `${propadu} z ${pulsekundy.m[6]} pulsekund pod ${pulsekundy.m[4]} snimku za sekundu (smi byt ${limitPropadu}), `
+      + `median ${pulsekundy.m[1]}, nejnizsi ${pulsekundy.m[2]} v ${pulsekundy.m[3]} s`);
+  }
+
+  // 14. Teren za hry: dlazdice, kterou klient uvolnil a pak nacetl znovu, stoji v prohlizeci
+  // 25 az 40 ms jednoho snimku (stavba kolize) a chodi jich cela rada najednou. Klient kazdou
+  // takovou zapise; stavby kolize v merenem useku jsou pro srovnani (patri k nim i prvni nacteni).
+  const znovu = vsechny(/terrain: tile \(\d+, \d+\) reloads after its release/);
+  const stavby = zaseky ? vsechny(/browser collider build exceeded/).filter((r) => r.s !== null && r.s >= Number(zaseky.m[1]) && r.s <= Number(zaseky.m[2])).length : 0;
+  over(znovu.length === 0, 'teren za hry', `${znovu.length} dlazdic nacteno znovu po uvolneni`
+    + (znovu.length ? `, prvni v ${znovu[0].s} s` : '') + `, ${stavby} staveb kolize terenu v merenem useku`);
+
+  // 15. Zvuk pri nacitaci obrazovce vstupu do sveta: hudba menu pres ni hraje dal a nesmi se trhat.
+  // Klient po dobu obrazovky micha dopredu a na konci napise, kolik ticha pri tom zaznelo.
+  const drzeni = najdi(/audio: held mix [^—]*— (\d+) underrun\(s\), (\d+) ms of silence while held/);
+  if (drzeni) {
+    over(Number(drzeni.m[2]) <= limitTicha, 'zvuk pri nacitani', `${drzeni.m[2]} ms ticha v ${drzeni.m[1]} vypadcich (smi byt ${limitTicha} ms)`);
+  } else if (najdi(/glue music: \S+ — /)) {
+    zapis('CHYBA', 'zvuk pri nacitani', 'hudba menu hrala, ale radek "audio: held mix ..." v logu chybi');
+  } else {
+    zapis('-', 'zvuk pri nacitani', 'hudba menu nehrala, neni co merit');
+  }
+
+  // 16. Chyby klienta a site, ktere u prosle hry nejsou.
   const chyby = vsechny(/^\[log\] ERROR |^\[log:error\]|^\[error\]|^\[sit\] /).filter((r) => !ZNAME_CHYBY.some((z) => z.test(r.t)));
   over(chyby.length === 0, 'chyby klienta a site',
     chyby.length ? `${chyby.length}x, prvni: ${chyby[0].t.slice(0, 170)}` : '');
@@ -301,31 +354,57 @@ prikaz(S, '/run HeroDefenseLobbyMain:Click()'); // vstup do lobby
 prikaz(S + 5, '/run HeroDefenseLobbyMain:Click()'); // start hry
 prikaz(S + 10, `/run ${hd('P;0')}`); // prvni karta nabidky ras (Human)
 prikaz(S + 15, `/run ${hd('P;0')}`); // prvni karta nabidky kouzel hrdiny
-prikaz(S + 20, `/run ${hd('DEV;gold')} ${hd('DEV;build;0')}`); // zlato a jednotka pred hrdinou
+// S --boj trva stavba a psani prikazu dele, vse po ni je o P sekund pozdeji.
+const P = boj ? 24 : 0;
+if (boj && daleko) {
+  // Zlato a sest jednotek v rade: casovac stavi kazdych 0,7 s dalsi linii pred hrdinu, ktery pri
+  // tom bezi rovne (na zacatku hry trojnasobnou rychlosti, asi 90 yd). Skonci daleko od hradu a pri
+  // behani za vln prechazi hranici, na ktere klient meni radu dlazdic terenu.
+  prikaz(S + 20, `/run ${hd('DEV;gold')} local t,i,f=0,0,CreateFrame("Frame") f:SetScript("OnUpdate",function(s,e) t=t+e if t>0.7 and i<6 then t=0 SendAddonMessage("HD","DEV;build;"..i,"PARTY") i=i+1 end end)`);
+  kroky.push('--drz', `KeyW,4.4@${S + 21.5}`);
+  prikaz(S + 34, '.cheat god on');
+} else if (boj) {
+  // Zlato a stavba na miste: casovac v klientovi zkusi kazdych 0,35 s dalsi linii a hrdina se
+  // pri tom otoci dokola (klavesa A). Server stavi na pole, kde hrdina stoji, takze se postavi
+  // jen prvni jednotka a dalsich pet pokusu skonci hlaskou "pole uz je obsazene". Hrdina pak
+  // beha kolem ni a boj ma pred sebou. Ponechano tak, jak se merilo (changelog 39 v modulu
+  // serveru); sest jednotek stavi --daleko.
+  prikaz(S + 20, `/run ${hd('DEV;gold')} local t,i,f=0,0,CreateFrame("Frame") f:SetScript("OnUpdate",function(s,e) t=t+e if t>0.35 and i<6 then t=0 SendAddonMessage("HD","DEV;build;"..i,"PARTY") i=i+1 end end)`);
+  kroky.push('--drz', `KeyA,2.3@${S + 21.5}`);
+  // Nesmrtelnost (prikaz spravce hry), aby hrdina uprostred vlny vydrzel behat co nejdele.
+  prikaz(S + 34, '.cheat god on');
+} else {
+  prikaz(S + 20, `/run ${hd('DEV;gold')} ${hd('DEV;build;0')}`); // zlato a jednotka pred hrdinou
+}
 // Vlny 1 az 9 po 12 s: casovac bezi v klientovi, aby se do chatu nemuselo psat devetkrat.
-prikaz(S + 26, `/run local t,i,f=0,0,CreateFrame("Frame") f:SetScript("OnUpdate",function(s,e) t=t+e if t>${PO} and i<${VLN} then t=0 i=i+1 SendAddonMessage("HD","DEV;jump;"..i,"PARTY") end end)`);
-// Otaceni a chuze za boje.
-kroky.push('--drz', `KeyA,1.2@${S + 60}`, '--drz', `KeyD,1.2@${S + 72}`, '--drz', `KeyW,2@${S + 84}`, '--drz', `KeyA,2@${S + 96}`);
+prikaz(S + 26 + P / 2, `/run local t,i,f=0,0,CreateFrame("Frame") f:SetScript("OnUpdate",function(s,e) t=t+e if t>${PO} and i<${VLN} then t=0 i=i+1 SendAddonMessage("HD","DEV;jump;"..i,"PARTY") end end)`);
+// Otaceni a chuze za boje. S --boj hrdina po celou dobu vln beha tam a zpet uprostred boje,
+// otaci se a rozhlizi mysi.
+if (boj) {
+  kroky.push('--pohyb', `${S + 36 + P},${S + 148 + P}`);
+} else {
+  kroky.push('--drz', `KeyA,1.2@${S + 60}`, '--drz', `KeyD,1.2@${S + 72}`, '--drz', `KeyW,2@${S + 84}`, '--drz', `KeyA,2@${S + 96}`);
+}
 // Presun do areny a zpet do hradu.
-prikaz(S + 156, `/run ${hd('DEV;tp;arena')}`);
-kroky.push('--drz', `KeyD,1.5@${S + 168}`);
-prikaz(S + 176, `/run ${hd('DEV;tp;castle')}`);
-kroky.push('--drz', `KeyA,1.5@${S + 188}`);
+prikaz(S + 156 + P, `/run ${hd('DEV;tp;arena')}`);
+kroky.push('--drz', `KeyD,1.5@${S + 168 + P}`);
+prikaz(S + 176 + P, `/run ${hd('DEV;tp;castle')}`);
+kroky.push('--drz', `KeyA,1.5@${S + 188 + P}`);
 // Konec hry bez zapisu do zebricku; jinak by rozehrana hra zustala na serveru.
-prikaz(S + 206, `/run ${hd('DEV;end')}`);
-kroky.push('--js', `${STAV}@${S - 4}`, '--js', `${STAV}@${S + 211}`);
-snimky.push(S - 2, S + 30, S + 80, S + 130, S + 175);
+prikaz(S + 206 + P, `/run ${hd('DEV;end')}`);
+kroky.push('--js', `${STAV}@${S - 4}`, '--js', `${STAV}@${S + 211 + P}`);
+snimky.push(S - 2, S + 30 + P, S + 80 + P, S + 130 + P, S + 175 + P);
 
 const argumenty = [
   join(zde, '..', 'zkouska.mjs'),
   '--url', url, '--chrome', chrome, '--profil', profil,
   '--sirka', String(SIRKA), '--vyska', String(VYSKA),
-  '--sekund', String(S + 222), '--log', log, '--snimek', snimek,
+  '--sekund', String(S + 222 + P), '--log', log, '--snimek', snimek,
   '--snimky', snimky.join(','),
-  '--zaseky', `${S + 44},${S + 204}`,
+  '--zaseky', `${S + 44 + P},${S + 204 + P}`,
   ...kroky, ...dalsi,
 ];
-console.log(`Zkouska bezi ${S + 222} s (${adresa}, ucet ${ucet}, hrdina ${hrdina}${novyHrdina ? ', zaklada se v menu' : ''}). Log: ${log}`);
+console.log(`Zkouska bezi ${S + 222 + P} s (${adresa}, ucet ${ucet}, hrdina ${hrdina}${novyHrdina ? ', zaklada se v menu' : ''}${boj ? `, hrdina beha v boji${daleko ? ' daleko od hradu' : ''}` : ''}). Log: ${log}`);
 const beh = spawnSync(process.execPath, argumenty, { stdio: 'inherit' });
 if (beh.error) konec(2, `Zkouska se nepustila: ${beh.error.message}`);
 

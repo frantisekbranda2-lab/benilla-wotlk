@@ -22,10 +22,20 @@
 //! - reuses its `AudioBuffer`s (a pool refilled on `ended`) instead of allocating per chunk.
 //!
 //! `?audiolead=<ms>` (`WOW_AUDIOLEAD`) sets the floor for experiments; `window.__benilla_audio`
-//! reports `{ underruns, lead_ms, state, peak }` as they change and about once a second
-//! (`peak` is the loudest sample since the last report, the proof the mix is not silent).
+//! reports `{ underruns, silence_ms, lead_ms, ahead_ms, hold, state, peak }` as they change and
+//! about once a second (`peak` is the loudest sample since the last report, the proof the mix is
+//! not silent; `silence_ms` is every gap an underrun left, summed since launch).
+//!
+//! Hero Defense (web_client): nacitaci obrazovka pri vstupu do sveta drzi hlavni vlakno i pres
+//! dve sekundy v kuse a zadny predstih, se kterym by se dalo hrat, to nepokryje. Po tu dobu ale
+//! zadny novy zvuk nezacina (`SoundConfig::world_hold`), hraje jen hudba menu.
+//! [`WebOutput::hold_ahead`] proto na tu dobu namicha [`HOLD_LEAD_S`] dopredu
+//! a [`WebOutput::release_ahead`] po odkryti sveta necha namichanou zasobu doznit pres vlastni
+//! zesilovac (`GainNode`) a nove kusy pusti hned, s beznym predstihem. Bez toho by se vse, co
+//! zacne po odkryti, ozvalo az po dohrani zasoby.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 
 use anyhow::Result;
@@ -34,7 +44,7 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{
     AudioBuffer, AudioBufferSourceNode, AudioContext, AudioContextOptions, AudioContextState,
-    AudioScheduledSourceNode,
+    AudioScheduledSourceNode, GainNode,
 };
 use web_time::Instant;
 
@@ -57,6 +67,15 @@ const RESYNC_MARGIN_S: f64 = 0.01;
 const DECAY_AFTER_S: f64 = 5.0;
 /// Then one chunk per this long: ceiling to floor in ~12 s.
 const DECAY_STEP_S: f64 = 1.0;
+/// The lead while the game holds the mix ahead ([`WebOutput::hold_ahead`]): longer than any
+/// main-thread stall the world-entry load has shown (2.4 s on a fast desktop), with room for a
+/// machine a couple of times slower.
+const HOLD_LEAD_S: f64 = 6.0;
+/// Chunks one pump renders at most (~1.5 s of audio, a few tens of ms of work), so banking the
+/// held lead, or refilling it after a long stall, is spread over a few tasks instead of one.
+const MAX_CHUNKS_PER_PUMP: usize = 64;
+/// Buffers kept for reuse; the held lead has a few hundred in flight, a normal one under twenty.
+const MAX_FREE_BUFFERS: usize = 64;
 /// How often `service` refreshes `window.__benilla_audio`, in context seconds.
 const PUBLISH_EVERY_S: f64 = 1.0;
 /// The gestures a browser accepts as the user's leave to start sound.
@@ -135,7 +154,7 @@ impl WebOutput {
                 s.pump();
                 window.underruns = u64::from(s.underruns - self.underruns_seen);
                 self.underruns_seen = s.underruns;
-                window.underrun_ms = window.underruns as f64 * s.step * 1000.0;
+                window.underrun_ms = std::mem::take(&mut s.window_silence) * 1000.0;
                 window.render_chunks = std::mem::take(&mut s.window_chunks);
                 window.render_wall_max_ms = std::mem::take(&mut s.window_render_max_ms);
                 window.chunk_ms = s.step * 1000.0;
@@ -152,6 +171,41 @@ impl WebOutput {
     /// The page has the one output; a device choice changes nothing.
     pub(in crate::sound) fn select(&mut self, _device: Option<String>) -> Vec<Event> {
         Vec::new()
+    }
+
+    /// Hold the mix [`HOLD_LEAD_S`] ahead of the playhead (`true`) or go back to the adaptive
+    /// lead (`false`). For a stretch where the main thread is about to stall for seconds and no
+    /// new sound starts; whatever is then banked plays out before anything mixed later, so a
+    /// caller that needs the mix prompt again ends the hold with [`Self::release_ahead`].
+    pub(in crate::sound) fn hold_ahead(&mut self, on: bool) {
+        if let State::Running(scheduler) = &self.state {
+            if let Ok(mut s) = scheduler.try_borrow_mut() {
+                s.hold_ahead(on);
+            }
+        }
+    }
+
+    /// End a hold and make the mix prompt at once: the banked audio fades out over `old_fade_s`
+    /// on its own gain stage while chunks mixed from now on start at the playhead, faded in over
+    /// `new_fade_s` (0 = at full level). Returns whether there was banked audio to hand over;
+    /// `false` leaves the queue as it was.
+    ///
+    /// The two play together for `old_fade_s`, so a sound that runs through the hold is heard
+    /// twice unless the caller stops it in the mixer first.
+    pub(in crate::sound) fn release_ahead(&mut self, old_fade_s: f64, new_fade_s: f64) -> bool {
+        let State::Running(scheduler) = &self.state else {
+            return false;
+        };
+        let Ok(mut s) = scheduler.try_borrow_mut() else {
+            return false;
+        };
+        match s.release_ahead(old_fade_s, new_fade_s) {
+            Ok(handed_over) => handed_over,
+            Err(e) => {
+                bevy::log::warn!("audio: releasing the held mix failed: {e:?}");
+                false
+            }
+        }
     }
 }
 
@@ -171,6 +225,18 @@ struct Scheduler {
     /// Context time of the last lead step-down.
     last_step: f64,
     underruns: u32,
+    /// The gaps those underruns left, in seconds: since launch, and since the last `service`.
+    silence: f64,
+    window_silence: f64,
+    /// The mix is held [`HOLD_LEAD_S`] ahead ([`WebOutput::hold_ahead`]).
+    hold: bool,
+    /// Underruns and silence when the hold began, for the line its end logs.
+    hold_mark: (u32, f64),
+    /// Where chunks play into: a gain stage in front of the destination. `release_ahead` leaves
+    /// the old one to fade its banked chunks out and starts a new one.
+    bus: GainNode,
+    /// Scheduled chunks that have not ended, oldest first.
+    queued: VecDeque<AudioBufferSourceNode>,
     /// Chunks rendered and the longest render since the last `service`.
     window_chunks: u64,
     window_render_max_ms: f64,
@@ -195,6 +261,7 @@ impl Scheduler {
         if CHANNELS as u32 <= destination.max_channel_count() {
             destination.set_channel_count(CHANNELS as u32);
         }
+        let bus = new_bus(&ctx)?;
         let min_lead = crate::webenv::var("WOW_AUDIOLEAD")
             .and_then(|v| v.trim().parse::<f64>().ok())
             .filter(|ms| ms.is_finite() && *ms > 0.0)
@@ -210,6 +277,12 @@ impl Scheduler {
             last_underrun: 0.0,
             last_step: 0.0,
             underruns: 0,
+            silence: 0.0,
+            window_silence: 0.0,
+            hold: false,
+            hold_mark: (0, 0.0),
+            bus,
+            queued: VecDeque::new(),
             window_chunks: 0,
             window_render_max_ms: 0.0,
             peak: 0.0,
@@ -230,12 +303,20 @@ impl Scheduler {
             let Ok(mut s) = scheduler.try_borrow_mut() else {
                 return;
             };
-            if let Some(buffer) = event
+            if let Some(source) = event
                 .target()
                 .and_then(|t| t.dyn_into::<AudioBufferSourceNode>().ok())
-                .and_then(|source| source.buffer())
             {
-                s.free.push(buffer);
+                // Chunks end in the order they were queued; one handed to a fading bus by
+                // `release_ahead` is no longer in the queue.
+                if let Some(at) = s.queued.iter().position(|queued| *queued == source) {
+                    s.queued.remove(at);
+                }
+                if s.free.len() < MAX_FREE_BUFFERS {
+                    if let Some(buffer) = source.buffer() {
+                        s.free.push(buffer);
+                    }
+                }
             }
             s.pump();
         });
@@ -280,6 +361,9 @@ impl Scheduler {
         if self.cursor < now + RESYNC_MARGIN_S {
             if self.cursor > 0.0 {
                 self.underruns += 1;
+                let gap = now + RESYNC_MARGIN_S - self.cursor;
+                self.silence += gap;
+                self.window_silence += gap;
                 // A stall no lead could have covered — world entry's loads, a hidden tab — says
                 // nothing about the lead being short; growing it would only add latency for the
                 // next minute. Grow only when the stall was within reach of the ceiling.
@@ -299,12 +383,87 @@ impl Scheduler {
             self.last_step = now;
             self.publish();
         }
-        while self.cursor < now + self.lead {
+        let lead = if self.hold {
+            HOLD_LEAD_S.max(self.lead)
+        } else {
+            self.lead
+        };
+        // What the budget leaves short, the next chunk's `ended` (one chunk away) tops up.
+        let mut budget = MAX_CHUNKS_PER_PUMP;
+        while self.cursor < now + lead && budget > 0 {
             if let Err(e) = self.schedule_chunk() {
                 bevy::log::warn!("audio: scheduling a chunk failed: {e:?}");
                 return;
             }
+            budget -= 1;
         }
+    }
+
+    /// [`WebOutput::hold_ahead`].
+    fn hold_ahead(&mut self, on: bool) {
+        if self.hold == on {
+            return;
+        }
+        self.hold = on;
+        if on {
+            self.hold_mark = (self.underruns, self.silence);
+            bevy::log::info!("audio: mix held {HOLD_LEAD_S:.0} s ahead of the playhead");
+            self.pump();
+        } else {
+            self.log_hold_end("dropped; the banked mix plays out");
+        }
+        self.publish();
+    }
+
+    /// [`WebOutput::release_ahead`].
+    fn release_ahead(&mut self, old_fade_s: f64, new_fade_s: f64) -> Result<bool, JsValue> {
+        let was_held = std::mem::replace(&mut self.hold, false);
+        let now = self.ctx.current_time();
+        let banked = self.cursor - now;
+        // Within the adaptive lead there is nothing to hand over: the queue is already prompt.
+        if banked <= self.lead + self.step {
+            if was_held {
+                self.log_hold_end("ended with nothing banked");
+                self.publish();
+            }
+            return Ok(false);
+        }
+        let fresh = new_bus(&self.ctx)?;
+        if new_fade_s > 0.0 {
+            let gain = fresh.gain();
+            gain.set_value_at_time(0.0, now)?;
+            gain.linear_ramp_to_value_at_time(1.0, now + new_fade_s)?;
+        }
+        let old = std::mem::replace(&mut self.bus, fresh);
+        let gain = old.gain();
+        gain.set_value_at_time(1.0, now)?;
+        gain.linear_ramp_to_value_at_time(0.0, now + old_fade_s)?;
+        // Past the fade the banked chunks are silent; stop them so the old bus can be collected.
+        for source in self.queued.drain(..) {
+            let _ = AudioScheduledSourceNode::stop_with_when(
+                &source,
+                now + old_fade_s + self.step,
+            );
+        }
+        // Twice the margin: the pump below reads the clock again, and a cursor it found inside
+        // the margin would count as an underrun.
+        self.cursor = now + 2.0 * RESYNC_MARGIN_S;
+        self.log_hold_end(&format!(
+            "released: {banked:.1} s banked fades over {:.0} ms",
+            old_fade_s * 1000.0
+        ));
+        self.pump();
+        self.publish();
+        Ok(true)
+    }
+
+    /// One line per hold: what it cost in underruns, the number a regression test reads.
+    fn log_hold_end(&self, how: &str) {
+        bevy::log::info!(
+            "audio: held mix {how} — {} underrun(s), {:.0} ms of silence while held",
+            self.underruns - self.hold_mark.0,
+            (self.silence - self.hold_mark.1) * 1000.0,
+        );
     }
 
     /// Render one chunk of the mix and start it at the cursor.
@@ -332,16 +491,17 @@ impl Scheduler {
         }
         let source = self.ctx.create_buffer_source()?;
         source.set_buffer(Some(&buffer));
-        source.connect_with_audio_node(&self.ctx.destination())?;
+        source.connect_with_audio_node(&self.bus)?;
         if let Some(on_ended) = &self.on_ended {
             AudioScheduledSourceNode::set_onended(&source, Some(on_ended.as_ref().unchecked_ref()));
         }
         source.start_with_when(self.cursor)?;
+        self.queued.push_back(source);
         self.cursor += self.step;
         Ok(())
     }
 
-    /// `window.__benilla_audio = { underruns, lead_ms, state, peak }`.
+    /// `window.__benilla_audio = { underruns, silence_ms, lead_ms, ahead_ms, hold, state, peak }`.
     fn publish(&mut self) {
         self.last_publish = self.ctx.current_time();
         let Some(window) = web_sys::window() else {
@@ -359,6 +519,19 @@ impl Scheduler {
             &"lead_ms".into(),
             &(self.lead * 1000.0).round().into(),
         );
+        let _ = js_sys::Reflect::set(
+            &stats,
+            &"silence_ms".into(),
+            &(self.silence * 1000.0).round().into(),
+        );
+        let _ = js_sys::Reflect::set(
+            &stats,
+            &"ahead_ms".into(),
+            &((self.cursor - self.last_publish).max(0.0) * 1000.0)
+                .round()
+                .into(),
+        );
+        let _ = js_sys::Reflect::set(&stats, &"hold".into(), &self.hold.into());
         let _ = js_sys::Reflect::set(&stats, &"state".into(), &state.into());
         let _ = js_sys::Reflect::set(&stats, &"peak".into(), &std::mem::take(&mut self.peak).into());
         let _ = js_sys::Reflect::set(&window, &"__benilla_audio".into(), &stats);
@@ -378,6 +551,13 @@ impl Drop for Scheduler {
         }
         let _ = self.ctx.close();
     }
+}
+
+/// A unity gain stage into the destination, for the chunks to play through.
+fn new_bus(ctx: &AudioContext) -> Result<GainNode, JsValue> {
+    let bus = ctx.create_gain()?;
+    bus.connect_with_audio_node(&ctx.destination())?;
+    Ok(bus)
 }
 
 fn js_err(e: JsValue) -> anyhow::Error {

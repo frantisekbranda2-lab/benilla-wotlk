@@ -123,6 +123,9 @@ web-sys = { version = "0.3", features = [
     "AudioDestinationNode",
     "AudioNode",
     "AudioScheduledSourceNode",
+    # The held mix's fade (`WebOutput::release_ahead`).
+    "AudioParam",
+    "GainNode",
     "Event",
     "EventTarget",
 ] }
