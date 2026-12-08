@@ -1,5 +1,7 @@
 //! Site, ze kterych smi prijit klient. Server stranky vydava data hry, takze nesmi byt verejny:
 //! spojeni z adresy mimo seznam se zavre hned po prijeti, jeste pred TLS a pred jakymkoli dotazem.
+//! Vyjimka je `--public` ([`Allow::everyone`]): seznam se vypne a data chrani jen prihlaseni
+//! hernim uctem; o tom rozhoduje ten, kdo server provozuje.
 //!
 //! Vychozi seznam jsou adresy tohoto pocitace, domaci site a Radmin VPN ([`PRIVATE`]). Seznam z
 //! `--allow` ho nahrazuje (tento pocitac zustava vzdy) a smi obsahovat jen site uvnitr
@@ -167,6 +169,13 @@ impl Allow {
         self.nets.iter().any(|n| n.contains(ip))
     }
 
+    /// Kdokoli odkudkoli (`--public`). Data hry pak chrani jen prihlaseni hernim uctem.
+    pub fn everyone() -> Self {
+        Self {
+            nets: nets(&["0.0.0.0/0", "::/0"]),
+        }
+    }
+
     /// Seznam, ktery nepusti nikoho; jen pro zkousky odmitnuti.
     #[cfg(test)]
     pub fn nobody() -> Self {
@@ -274,6 +283,14 @@ mod tests {
         }
         assert!(Allow::from_args(&["10.0.0.0/8".into()]).is_ok());
         assert!(Allow::from_args(&["192.168.1.0/24".into()]).is_ok());
+    }
+
+    #[test]
+    fn everyone_is_everyone() {
+        let allow = Allow::everyone();
+        for any in ["127.0.0.1", "192.168.1.20", "203.0.113.8", "2001:db8::1", "::1"] {
+            assert!(allow.contains(ip(any)), "{any}");
+        }
     }
 
     #[test]

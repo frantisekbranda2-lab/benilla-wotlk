@@ -8,9 +8,9 @@
 //!   `Secure` a s predponou `__Host-`). Sezeni drzi server v pameti: bez dotazu vyprsi po
 //!   [`SESSION_IDLE`], dokud ale bezi spojeni do hry (`/ws`), nevyprsi. Restart serveru vsechna
 //!   sezeni zrusi.
-//! - **Hadani hesla** brzdi [`Limits`]: po [`FREE_FAILS`] spatnych pokusech se adresa zamkne, pri
-//!   dalsich na cim dal delsi dobu; jedna adresa smi mit rozbehnuty jen jeden pokus a vsechny
-//!   adresy dohromady jen [`GLOBAL_FAILS`] spatnych pokusu za [`GLOBAL_WINDOW`].
+//! - **Hadani hesla** brzdi [`Limits`]: kazdy [`LOCK_EVERY`]. spatny pokus adresu zamkne, poprve
+//!   na [`LOCK_FIRST`], pak pokazde na [`LOCK_NEXT`]; jedna adresa smi mit rozbehnuty jen jeden
+//!   pokus a vsechny adresy dohromady jen [`GLOBAL_FAILS`] spatnych pokusu za [`GLOBAL_WINDOW`].
 //! - **Cizi stranky**: dotaz s hlavickou `Origin` musi prijit ze stranky tohoto serveru a `/ws`
 //!   ji mit musi, takze jina stranka v prohlizeci hrace nemuze jeho sezeni pouzit. Bez prihlaseni
 //!   (zkousky na tomto pocitaci) se navic kontroluje `Host`, aby data neprecetla stranka, jejiz
@@ -40,11 +40,12 @@ const MAX_SESSIONS: usize = 256;
 /// Nejvic soucasnych spojeni do hry na jedno sezeni (klient potrebuje dve, tretim je obnova).
 const MAX_LIVE: u32 = 6;
 
-/// Tolikaty spatny pokus z jedne adresy ji zamkne.
-const FREE_FAILS: u32 = 5;
-/// Prvni zamceni; kazdy dalsi spatny pokus ho zdvojnasobi az po [`LOCK_MAX`].
-const LOCK_BASE: Duration = Duration::from_secs(30);
-const LOCK_MAX: Duration = Duration::from_secs(15 * 60);
+/// Kazdy tolikaty spatny pokus z jedne adresy ji zamkne: treti, sesty, devaty...
+const LOCK_EVERY: u32 = 3;
+/// Prvni zamceni adresy (po tretim spatnem pokusu).
+const LOCK_FIRST: Duration = Duration::from_secs(2 * 60);
+/// Kazde dalsi zamceni (po sestem, devatem... spatnem pokusu).
+const LOCK_NEXT: Duration = Duration::from_secs(15 * 60);
 /// Po teto dobe bez spatneho pokusu se adrese pocitadlo vynuluje.
 const FORGET_AFTER: Duration = Duration::from_secs(30 * 60);
 /// Strop pro vsechny adresy dohromady: [`GLOBAL_FAILS`] spatnych pokusu za [`GLOBAL_WINDOW`].
@@ -290,11 +291,14 @@ impl Limits {
                 }
                 fails.count += 1;
                 fails.last = now;
-                if fails.count < FREE_FAILS {
+                if fails.count % LOCK_EVERY != 0 {
                     return None;
                 }
-                let doubling = (fails.count - FREE_FAILS).min(16);
-                let lock = LOCK_BASE.saturating_mul(1 << doubling).min(LOCK_MAX);
+                let lock = if fails.count == LOCK_EVERY {
+                    LOCK_FIRST
+                } else {
+                    LOCK_NEXT
+                };
                 fails.locked_until = Some(now + lock);
                 Some(lock)
             }

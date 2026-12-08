@@ -13,46 +13,67 @@ fn ip(text: &str) -> IpAddr {
 // --- brzda hadani hesla -----------------------------------------------------------------------------
 
 #[test]
-fn the_fifth_wrong_attempt_locks_the_address_and_each_next_one_doubles_it() {
+fn the_third_wrong_attempt_locks_for_two_minutes_and_every_next_third_for_fifteen() {
+    assert_eq!(LOCK_EVERY, 3);
+    assert_eq!(LOCK_FIRST, Duration::from_secs(120));
+    assert_eq!(LOCK_NEXT, Duration::from_secs(900));
     let mut limits = Limits::default();
     let who = ip("26.1.2.3");
     let mut now = Instant::now();
-    for _ in 0..FREE_FAILS - 1 {
+    for _ in 0..2 {
         assert_eq!(limits.begin(who, now), Ok(()));
         assert_eq!(limits.end(who, now, Verdict::Wrong), None);
     }
     assert_eq!(limits.begin(who, now), Ok(()));
-    assert_eq!(limits.end(who, now, Verdict::Wrong), Some(LOCK_BASE));
-    assert_eq!(limits.begin(who, now), Err(Refusal::Locked(LOCK_BASE)));
+    assert_eq!(limits.end(who, now, Verdict::Wrong), Some(LOCK_FIRST));
+    assert_eq!(limits.begin(who, now), Err(Refusal::Locked(LOCK_FIRST)));
     // Zamcena adresa neblokuje ostatni.
     assert_eq!(limits.begin(ip("26.9.9.9"), now), Ok(()));
+    // Vterinu pred koncem zamceni to jeste nejde.
+    let almost = now + LOCK_FIRST - Duration::from_secs(1);
+    assert_eq!(
+        limits.begin(who, almost),
+        Err(Refusal::Locked(Duration::from_secs(1)))
+    );
 
-    now += LOCK_BASE;
+    // Po zamceni dva pokusy volne, treti (celkem sesty) zamkne na ctvrt hodiny.
+    now += LOCK_FIRST;
+    for _ in 0..2 {
+        assert_eq!(limits.begin(who, now), Ok(()));
+        assert_eq!(limits.end(who, now, Verdict::Wrong), None);
+    }
     assert_eq!(limits.begin(who, now), Ok(()));
-    assert_eq!(limits.end(who, now, Verdict::Wrong), Some(LOCK_BASE * 2));
-    now += LOCK_BASE * 2;
+    assert_eq!(limits.end(who, now, Verdict::Wrong), Some(LOCK_NEXT));
+    assert_eq!(limits.begin(who, now), Err(Refusal::Locked(LOCK_NEXT)));
+
+    // A dal stejne: kazdy treti spatny pokus zase ctvrt hodiny.
+    now += LOCK_NEXT;
+    for _ in 0..2 {
+        assert_eq!(limits.begin(who, now), Ok(()));
+        assert_eq!(limits.end(who, now, Verdict::Wrong), None);
+    }
     assert_eq!(limits.begin(who, now), Ok(()));
-    assert_eq!(limits.end(who, now, Verdict::Wrong), Some(LOCK_BASE * 4));
+    assert_eq!(limits.end(who, now, Verdict::Wrong), Some(LOCK_NEXT));
 }
 
 #[test]
-fn the_lock_never_grows_past_its_cap() {
+fn a_right_password_after_a_lock_starts_from_two_minutes_again() {
     let mut limits = Limits::default();
     let who = ip("10.0.0.7");
     let mut now = Instant::now();
-    let mut last = Duration::ZERO;
-    for _ in 0..40 {
-        if let Err(Refusal::Locked(wait)) = limits.begin(who, now) {
-            now += wait;
-            assert_eq!(limits.begin(who, now), Ok(()));
-        }
-        if let Some(lock) = limits.end(who, now, Verdict::Wrong) {
-            last = lock;
-        }
-        // Strop pro vsechny adresy tady nezkoumame.
-        limits.recent.clear();
+    for _ in 0..LOCK_EVERY {
+        limits.begin(who, now).unwrap();
+        limits.end(who, now, Verdict::Wrong);
     }
-    assert_eq!(last, LOCK_MAX);
+    now += LOCK_FIRST;
+    limits.begin(who, now).unwrap();
+    assert_eq!(limits.end(who, now, Verdict::Ok), None);
+    for _ in 0..LOCK_EVERY - 1 {
+        limits.begin(who, now).unwrap();
+        assert_eq!(limits.end(who, now, Verdict::Wrong), None);
+    }
+    limits.begin(who, now).unwrap();
+    assert_eq!(limits.end(who, now, Verdict::Wrong), Some(LOCK_FIRST));
 }
 
 #[test]
@@ -60,17 +81,17 @@ fn a_right_password_clears_the_count_and_a_dead_server_does_not_count() {
     let mut limits = Limits::default();
     let who = ip("192.168.1.20");
     let now = Instant::now();
-    for _ in 0..FREE_FAILS - 1 {
+    for _ in 0..LOCK_EVERY - 1 {
         limits.begin(who, now).unwrap();
         limits.end(who, now, Verdict::Wrong);
     }
     limits.begin(who, now).unwrap();
     assert_eq!(limits.end(who, now, Verdict::Unavailable), None);
-    assert_eq!(limits.count(who), FREE_FAILS - 1);
+    assert_eq!(limits.count(who), LOCK_EVERY - 1);
     limits.begin(who, now).unwrap();
     assert_eq!(limits.end(who, now, Verdict::Ok), None);
     assert_eq!(limits.count(who), 0);
-    for _ in 0..FREE_FAILS - 1 {
+    for _ in 0..LOCK_EVERY - 1 {
         limits.begin(who, now).unwrap();
         assert_eq!(limits.end(who, now, Verdict::Wrong), None);
     }
@@ -81,7 +102,7 @@ fn old_failures_are_forgotten() {
     let mut limits = Limits::default();
     let who = ip("192.168.1.21");
     let mut now = Instant::now();
-    for _ in 0..FREE_FAILS - 1 {
+    for _ in 0..LOCK_EVERY - 1 {
         limits.begin(who, now).unwrap();
         limits.end(who, now, Verdict::Wrong);
     }
@@ -428,7 +449,7 @@ async fn a_new_login_replaces_the_session_it_came_with() {
 #[tokio::test]
 async fn wrong_passwords_lock_the_address_even_for_the_right_one() {
     let app = app(true, true);
-    for attempt in 1..=FREE_FAILS {
+    for attempt in 1..=LOCK_EVERY {
         let (status, headers, body) = post_login(&app, "26.1.2.3", "hdtest", "spatne").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "pokus {attempt}");
         assert!(headers.get(header::SET_COOKIE).is_none());
@@ -449,7 +470,7 @@ async fn wrong_passwords_lock_the_address_even_for_the_right_one() {
 #[tokio::test]
 async fn a_dead_login_server_is_not_a_wrong_password() {
     let app = app(true, true);
-    for _ in 0..FREE_FAILS + 2 {
+    for _ in 0..LOCK_EVERY + 2 {
         let (status, _, body) = post_login(&app, "26.1.2.3", "hdtest", "server").await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert!(body.contains(r#""error":"server""#), "{body}");
@@ -492,7 +513,7 @@ async fn a_login_must_be_json_from_this_page_with_credentials_the_game_could_kno
     assert_eq!(send(&app, huge).await.0, StatusCode::PAYLOAD_TOO_LARGE);
 
     // Prilis dlouhe heslo hra mit nemuze: odmitne se a jako spatny pokus se nepocita.
-    for _ in 0..FREE_FAILS + 2 {
+    for _ in 0..LOCK_EVERY + 2 {
         let (status, _, _) = post_login(&app, "26.1.2.3", "hdtest", "12345678901234567").await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }

@@ -285,10 +285,10 @@ Co je potřeba navíc:
 
 - **Přístup přes SSH** jako `root` klíčem (jak ho zařídit i pro agenta, je v
   `tools/prostredi/linux/CTI_ME.md` v modulu serveru, část Přístup dalšího člověka).
-- **Povolená adresa:** stránka pouští jen adresy přidané přes `hd povolit <veřejná adresa
-  počítače, ze kterého se zkouší>`. Bez toho zkouška skončí kódem 2 („stránka neodpovídá“).
-  `hd povolit` pouští znovu server stránky a odpojí hráče v prohlížeči, takže taky jen když nikdo
-  nehraje.
+- **Povolená adresa:** když stránka není otevřená všem (`hd stav` vypíše povolené adresy místo
+  „otevrena vsem adresam“), pouští jen adresy přidané přes `hd povolit <veřejná adresa počítače,
+  ze kterého se zkouší>`. Bez toho zkouška skončí kódem 2 („stránka neodpovídá“). `hd povolit`
+  pouští znovu server stránky a odpojí hráče v prohlížeči, takže taky jen když nikdo nehraje.
 
 Postup (`ssh` je `C:\Windows\System32\OpenSSH\ssh.exe`, když je klíč ve správci klíčů Windows):
 

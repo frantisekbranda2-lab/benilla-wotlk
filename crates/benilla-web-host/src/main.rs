@@ -97,6 +97,10 @@ struct Cli {
     /// `192.168.1.0/24`. Vychozi: domaci site a Radmin VPN. Verejny rozsah server odmitne.
     #[arg(long)]
     allow: Vec<String>,
+    /// Pusti klienty odkudkoli z internetu, bez seznamu adres. Jen s `--auth` a `--tls`: data hry
+    /// pak chrani jen prihlaseni hernim uctem a brzda hadani hesel.
+    #[arg(long, conflicts_with = "allow")]
+    public: bool,
 }
 
 /// Cas pro vypis na konzoli (`4.12. 14:05:09`; mistni, a kdyz ho system neda, svetovy).
@@ -253,7 +257,14 @@ async fn main() -> Result<()> {
              --tls-cert se nepouzivaji"
         );
     }
-    let allow = Arc::new(allow::Allow::from_args(&cli.allow).map_err(anyhow::Error::msg)?);
+    if cli.public && !friends {
+        bail!("--public jde jen s prihlasenim a HTTPS (--auth --tls)");
+    }
+    let allow = Arc::new(if cli.public {
+        allow::Allow::everyone()
+    } else {
+        allow::Allow::from_args(&cli.allow).map_err(anyhow::Error::msg)?
+    });
 
     let chain = Arc::new(
         Chain::open(&cli.data).with_context(|| format!("otevreni {}", cli.data.display()))?,
@@ -365,7 +376,9 @@ async fn main() -> Result<()> {
             "ZADNE, jen pro zkousky na tomto pocitaci"
         }
     );
-    if friends {
+    if cli.public {
+        eprintln!("  povolene site: VSECHNY (--public), data chrani jen prihlaseni hernim uctem");
+    } else if friends {
         eprintln!("  povolene site: {allow}");
     }
     if let Some(identity) = &identity {

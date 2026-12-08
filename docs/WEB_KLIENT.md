@@ -205,21 +205,23 @@ Před zásobou trvala cesta nového hráče do hry 5 min 45 s a kolem 200 MB sta
   na herní server chtějí platné sezení.
 - Heslo ověřuje u přihlašovacího serveru hry stejným přihlášením jako klient (SRP6). Nikam se
   neukládá a v logu není.
-- Po pátém špatném pokusu z jedné adresy je adresa na 30 s zamčená a každý další špatný pokus dobu
-  zdvojnásobí, nejvýš na 15 minut. Počítadlo se po půl hodině bez pokusů smaže. Ze všech adres
-  dohromady projde nejvýš 40 špatných pokusů za 5 minut, potom server přihlašování na chvíli
-  odmítá všem.
+- Každý třetí špatný pokus z jedné adresy ji zamkne: třetí na 2 minuty, šestý, devátý a další
+  na 15 minut. Během zámku neprojde ani správné heslo. Počítadlo smaže správné přihlášení nebo
+  půl hodiny bez špatného pokusu. Ze všech adres dohromady projde nejvýš 40 špatných pokusů za
+  5 minut, potom server přihlašování na chvíli odmítá všem.
 - Sezení drží cookie, kterou stránka nevidí. Platí 12 hodin od poslední činnosti a po dobu, kdy
   běží hra; jedno sezení smí mít nejvýš 6 spojení do hry najednou. Restart serveru stránky
   všechna sezení zruší, hráči se přihlásí znovu.
 - Spojení přijímá jen z domácích sítí, z VPN (Radmin VPN, Tailscale) a z tohoto počítače, ostatní
   zavře dřív, než cokoli přečte. Seznam jde nahradit přepínačem `--allow` (lze opakovat): síť
   uvnitř těchto rozsahů, nebo jednotlivá adresa, i veřejná (adresa kamaráda). Širší veřejný
-  rozsah server odmítne.
+  rozsah server odmítne. Přepínač `--public` (jen s `--auth --tls`, ne s `--allow`) pustí
+  všechny adresy: data pak chrání jen přihlášení a zamykání po špatných heslech.
 - Mimo tento počítač poslouchá jen s `--auth --tls` zároveň. Dotaz poslaný na port bez HTTPS
   přesměruje na HTTPS.
 
-Server je určený pro pár kamarádů ve VPN. **Veřejně na internet nepatří:** vydává data hry.
+Server je určený pro pár kamarádů. Vydává data hry, takže **bez přihlášení nesmí vydat nic**;
+s `--public` na tom stojí všechno, proto patří k silným náhodným heslům účtů.
 
 Přepínače `benilla-web-host` navíc k těm z předchozí části:
 
@@ -234,6 +236,7 @@ Přepínače `benilla-web-host` navíc k těm z předchozí části:
 | `--tls-name <jméno>` | další jméno nebo adresa do certifikátu (lze opakovat) |
 | `--tls-new` | vystaví nový certifikát, i když uložený ještě platí |
 | `--allow <síť nebo adresa>` | odkud smí přijít klient, třeba `26.0.0.0/8` nebo adresa kamaráda (lze opakovat) |
+| `--public` | klient smí přijít odkudkoli; jen s `--auth --tls`, nejde s `--allow` |
 
 ### Na hostingu
 
@@ -246,7 +249,8 @@ server i server stránky přeložily beze změny zdrojáků (clang 18, Rust podl
 nový hrdina, lobby, start, vlny a konec hry. Postup založení, služby a příkaz `hd`, kterým se
 tam všechno ovládá, jsou v modulu Hero Defense: `tools/prostredi/linux/CTI_ME.md`. Místo
 spouštěčů `.bat` a `nastaveni.bat` tam jsou služby systému a soubor `/srv/hd/nastaveni` se
-stejnými jmény (`HDW_WEB_PORT`, `HDW_WEB_ALLOW`, `HDW_WEB_CERT`, `HDW_WEB_KEY`). Stránka se
+stejnými jmény (`HDW_WEB_PORT`, `HDW_WEB_ALLOW`, `HDW_WEB_CERT`, `HDW_WEB_KEY`) a navíc
+`HDW_WEB_VEREJNA`. Stránka se
 sestavuje dál na Windows (`web/build.sh play web/dist-hraci`) a na hosting se nahrává hotová;
 tam se překládá jen server stránky.
 
@@ -289,8 +293,8 @@ mají hrát i hráči s klientem pro Windows; port databáze nikdy. Klient pro W
 v `acore_auth.realmlist` adresu hostingu (jak, je v `CTI_ME.md`); hráčům v prohlížeči na adrese
 realmu nezáleží, berou z ní jen port.
 
-**Kdo se smí připojit.** Server vydává data hry, takže ani na hostingu nesmí být otevřený všem.
-Dvě cesty:
+**Kdo se smí připojit.** Server vydává data hry, takže ani na hostingu je nesmí dostat nikdo bez
+účtu. Tři cesty:
 
 - **VPN.** Hosting i kamarádi jsou v jedné síti VPN. Adresy Radmin VPN, Tailscale a soukromé
   rozsahy, které používá WireGuard nebo ZeroTier, server přijímá sám od sebe, a z internetu se
@@ -300,8 +304,12 @@ Dvě cesty:
   `hd povolit <adresa>` a `hd zakazat <adresa>`. Server pak přijímá spojení jen z nich.
   Kamarád, kterému se adresa mění (většina domácích připojení), se po změně nepřipojí, dokud se
   seznam neupraví a server stránky nepustí znovu.
+- **Všem.** Na Linuxu `hd verejna zapnout` (v `/srv/hd/nastaveni` `HDW_WEB_VEREJNA="1"`, server
+  stránky dostane `--public` a firewall otevře port stránky všem); zpět `hd verejna vypnout`.
+  Připojí se kdokoli, ale bez přihlášení herním účtem dostane jen přihlašovací stránku, a tři
+  špatná hesla z jedné adresy ji zamknou (pravidla výše). Účty proto jen s náhodným heslem.
 
-Stejné omezení patří i do brány firewall hostingu (na Windows pravidlo pro port stránky
+U prvních dvou cest patří stejné omezení i do brány firewall hostingu (na Windows pravidlo pro port stránky
 s `remoteip=`, na Linuxu ho do `ufw` zapisuje `hd povolit`), aby cizí spojení neodmítal až
 server stránky.
 
@@ -729,8 +737,9 @@ na ni vede), proti skutečnému přihlašovacímu a hernímu serveru:
   startu klienta ze stránky zmizí.
 - **Celá hra přes server pro kamarády:** lobby, Start hry, karty rasy, stavba jednotky kliknutím
   a první vlna.
-- **Zamykání:** po pátém špatném hesle formulář hlásí čekání 30 s a správné heslo během něj
-  neprojde.
+- **Zamykání:** po špatných heslech formulář hlásí čekání a správné heslo během něj neprojde
+  (tehdy po pátém pokusu 30 s; pravidlo je od 8. 12. 2026 jiné, viz Pravidla serveru, a ověřené
+  je zkouškami serveru a místně voláním `/api/login`).
 - **Kolik se stahuje** (hráčské sestavení, klient po síti 19 MB):
 
   | Kdo | Do vstupu do světa | Další spuštění |
