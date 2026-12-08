@@ -13,7 +13,8 @@ k hráčům, a znovu po nasazení na hosting.
 Všechno je v repozitáři klienta (větev `web_client`): spouštěč a vyhodnocení
 [web/zkousky/hra.mjs](../web/zkousky/hra.mjs), nástroj, který ovládá prohlížeč,
 [web/zkouska.mjs](../web/zkouska.mjs) (jeho přepínače popisuje [WEB_KLIENT.md](WEB_KLIENT.md),
-část Jak zkoušet bez okna). Příkazy níže se pouštějí ze složky `benilla-wotlk-web`.
+část Jak zkoušet bez okna) a jeho spojení s prohlížečem [web/zkouska_ws.mjs](../web/zkouska_ws.mjs).
+Příkazy níže se pouštějí ze složky `benilla-wotlk-web`.
 
 ## Rychle
 
@@ -133,7 +134,7 @@ hledat říká, co v logu nebo jinde ukáže příčinu.
 
 | Bod | Projde, když | Kde hledat, když neprojde |
 |---|---|---|
-| zkouska dobehla | log končí řádky `[zkouska] sit: …` | spadl prohlížeč nebo zkouška; poslední řádky logu |
+| zkouska dobehla | log končí řádky `[zkouska] sit: …` | spadl prohlížeč nebo zkouška; poslední řádky logu. Řádek `[zkouska] ladici spojeni s Chrome se zavrelo (kod …)` znamená, že nástroj přišel o spojení s prohlížečem a skončil sám; hra, která v tu chvíli běžela, zůstala na serveru rozehraná (konec části Když se změní hra) |
 | stranka bez padu a vyjimek | v logu není `[PAD]`, `[VYJIMKA]`, `panicked at` ani `RuntimeError: unreachable` | řádek s chybou a pár řádků před ním |
 | WebGPU | prohlížeč našel grafickou kartu (`[zkouska] WebGPU adapter: …`) | Chrome bez karty: vzdálená plocha, virtuální počítač, starý ovladač |
 | prihlaseni a vstup do sveta | v logu je řádek `net: in world as <hrdina>` | špatný účet, heslo nebo jméno hrdiny; neběží herní server; stahování delší než 180 s (`-- --cekej-nejdyl 600`); kliknutí v menu mimo tlačítka (snímky 24 a 46, řádek `login: QuitGame` znamená trefené tlačítko Konec) |
@@ -386,4 +387,7 @@ Zkouška se opírá o pár věcí, které se s hrou můžou změnit. Všechny js
 
 Když `DEV;end` neproběhne (zkouška spadne dřív), zůstane na serveru rozehraná hra a další zkouška
 neprojde bodem „lobby a start hry“. Hru ukončí správce hry příkazem `DEV;end` z vývojářského okna
-addonu, nebo restart herního serveru (`hd restart`, místně `Restart serveru.bat`).
+addonu, nebo restart herního serveru (`hd restart`, místně `Restart serveru.bat`). Dokud je hrdina
+ve světě (prohlížeč zkoušky ještě běží), hra pokračuje sama: 8. 12. 2026 tak na hostingu po
+zaseknuté zkoušce skončila za 7 minut prohrou ve vlně 11 a zapsala se do žebříčku (tabulky
+`hd_game` a `hd_game_player`), což `DEV;end` nedělá.

@@ -1,6 +1,7 @@
 // Zkouska klienta v prohlizeci bez okna: pusti Chrome v rezimu headless, otevre stranku,
 // zapise vypis konzole a po zadane dobe ulozi snimek obrazovky. Bez zavislosti (Node 22+,
-// protokol Chrome DevTools pres vestaveny WebSocket).
+// protokol Chrome DevTools pres vlastniho klienta WebSocketu ve web/zkouska_ws.mjs; proc ne
+// vestaveny WebSocket Node, je popsane tam).
 //
 //   node web/zkouska.mjs --url http://127.0.0.1:8090/ --sekund 40 --snimek out.png --log out.log
 //
@@ -58,6 +59,7 @@ import { spawn } from 'node:child_process';
 import { writeFileSync, mkdirSync, appendFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
+import { WebSocketBezKomprese } from './zkouska_ws.mjs';
 
 const arg = (jmeno, vychozi) => {
   const i = process.argv.indexOf('--' + jmeno);
@@ -182,7 +184,7 @@ async function strankaCil() {
 }
 
 const cil = await strankaCil();
-const ws = new WebSocket(cil.webSocketDebuggerUrl);
+const ws = new WebSocketBezKomprese(cil.webSocketDebuggerUrl);
 await new Promise((ok, chyba) => { ws.onopen = ok; ws.onerror = chyba; });
 let id = 0;
 const cekajici = new Map();
@@ -193,6 +195,14 @@ const posli = (method, params = {}) => new Promise((ok, chyba) => {
 });
 const zacatek = Date.now();
 const cas = () => ((Date.now() - zacatek) / 1000).toFixed(1).padStart(6);
+// Kdyz se ladici spojeni zavre driv, nez zkouska skonci (spadl Chrome, nekdo ho ukoncil), zadna
+// dalsi odpoved ani radek konzole uz neprijde a zkouska by visela do nekonecna. Proto to zapise
+// a skonci kodem 1. Hru, ktera v tu chvili bezela, uz neni cim ukoncit: zustane na serveru.
+ws.onclose = (e) => {
+  if (konec) return;
+  zapis(`${cas()} [zkouska] ladici spojeni s Chrome se zavrelo (kod ${e.code}), zkouska konci; pokud bezela hra, zustala na serveru rozehrana`);
+  ukonci(1);
+};
 const hodnota = (a) => {
   if (a.value !== undefined) return typeof a.value === 'string' ? a.value : JSON.stringify(a.value);
   return a.description || a.unserializableValue || a.type;
