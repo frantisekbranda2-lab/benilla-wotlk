@@ -3877,6 +3877,7 @@
 /hd/interface/addons/herodefense/sounds.lua
 /hd/interface/addons/herodefense/spellbook.lua
 /hd/interface/addons/herodefense/talents.lua
+/hd/interface/addons/herodefense/tank.lua
 /hd/interface/addons/herodefense/unit.lua
 /hd/interface/addons/herodefense/wiki.lua
 ---
