@@ -22,6 +22,7 @@ use benilla_srp::NormalizedString;
 
 const HD_INSTANCE_MAP: u32 = 900;
 const CHAT_TYPE_PARTY: u32 = 0x02;
+const CHAT_TYPE_WHISPER: u32 = 0x07;
 
 struct Bot {
     account: String,
@@ -131,6 +132,9 @@ fn game(bot: &mut Bot, secs: f32) -> (Vec<String>, bool) {
             Ok(ServerPacket::MessageChat(m)) => {
                 if let Some(line) = m.text.strip_prefix("HD\t") {
                     lines.push(line.to_string());
+                } else {
+                    // Obycejny chat (sepot): pro kontrolu, ze dosel.
+                    lines.push(format!("CHAT\t{}", m.text));
                 }
             }
             Ok(ServerPacket::LogoutComplete) => {
@@ -277,6 +281,15 @@ fn main() -> Result<()> {
     t.check(lc.iter().any(|l| l.starts_with("S;")), "C dostava stav hry od sveho hradu");
     t.check(!sees(&lc, &a.hero) && !sees(&lc, &b.hero), "C nevidi A ani B");
     game(&mut b, 0.5);
+
+    // ---- sepot mezi instancemi, i hraci s pravy spravce hry (ucet A je ma) ----------------------
+    let hero_a = a.hero.clone();
+    c.session.send_chat_kind(CHAT_TYPE_WHISPER, Some(&hero_a), "sonda sepot")?;
+    let (la, _) = game(&mut a, 3.0);
+    t.check(
+        la.iter().any(|l| l == "CHAT\tsonda sepot"),
+        "A (spravce hry) dostal sepot od C z jine instance",
+    );
 
     // ---- ze hry: okno Hraci (seznam online a pratele), odebrani pritele -----------------------
     say(&mut a, "S")?;
