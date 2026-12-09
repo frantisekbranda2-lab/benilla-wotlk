@@ -3833,6 +3833,7 @@
 /hd/glue/herodefenseglue/hdlobby.lua
 /hd/glue/herodefenseglue/hdlogin.lua
 /hd/glue/herodefenseglue/hdselect.lua
+/hd/glue/herodefenseglue/hdwiki.lua
 /hd/glue/herodefenseglue/herodefenseglue.toc
 /hd/interface/addons/herodefense/bank.lua
 /hd/interface/addons/herodefense/bindings.xml
@@ -3877,6 +3878,7 @@
 /hd/interface/addons/herodefense/spellbook.lua
 /hd/interface/addons/herodefense/talents.lua
 /hd/interface/addons/herodefense/unit.lua
+/hd/interface/addons/herodefense/wiki.lua
 ---
 /data/cameras/flybybloodelf.m2
 /data/cameras/flybybloodelf00.skin

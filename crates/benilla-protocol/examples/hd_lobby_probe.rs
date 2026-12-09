@@ -10,6 +10,9 @@
 //! cargo run -p benilla-protocol --example hd_lobby_probe -- sql <ucet> <heslo>
 //! ```
 //!
+//! `-- wiki <soubor>` stahne encyklopedii (changelog 50) z menu i ze hry, zapise ji do souboru
+//! a zkontroluje jeji tvar (staci HD_PROBE_A).
+//!
 //! Druhy tvar vypise prikaz SQL, ktery ucet zalozi v databazi `acore_auth` (pro zkusebni ucty
 //! na mistnim serveru). Ucet bez postavy si sonda postavu zalozi sama.
 
@@ -219,6 +222,107 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
+    // `wiki <soubor>`: encyklopedie (changelog 50). Z menu stahne vsechny ctyri zalozky a detail kazde
+    // polozky, zapise je do souboru a zkontroluje tvar; pak totez jednou ze hry prikazem addonu.
+    if args.get(1).map(String::as_str) == Some("wiki") {
+        let path = args.get(2).context("soubor")?;
+        let mut a = connect(&spec("HD_PROBE_A")?, "Sondaa", 1, 1)?;
+        let mut t = Tally { bad: 0 };
+        let mut dump = String::new();
+        let ask = |bot: &mut Bot, command: &str| -> Result<Vec<String>> {
+            bot.session.hd_lobby(&format!("W;{command}"))?;
+            Ok(bot
+                .session
+                .take_glue_events()
+                .into_iter()
+                .filter_map(|e| match e {
+                    // Jen radky encyklopedie (v menu chodi i jine, treba seznam postav).
+                    SessionEvent::HdData(line) if line.starts_with('W') => Some(line),
+                    _ => None,
+                })
+                .collect())
+        };
+        let mut longest = 0;
+        let (mut entries, mut details, mut links, mut dead) = (0, 0, 0, 0);
+        for tab in 1..=4 {
+            let list = ask(&mut a, &format!("L;{tab}"))?;
+            t.check(
+                list.first().map(String::as_str) == Some(&format!("WB;{tab}")[..])
+                    && list.last().map(String::as_str) == Some(&format!("WX;{tab}")[..]),
+                &format!("zalozka {tab}: seznam ma zacatek a konec"),
+            );
+            let ids: Vec<String> = list
+                .iter()
+                .filter(|l| l.starts_with("WE;"))
+                .filter_map(|l| l.split(';').nth(1).map(str::to_string))
+                .filter(|id| !id.is_empty())
+                .collect();
+            t.check(ids.len() >= 10, &format!("zalozka {tab}: {} polozek", ids.len()));
+            t.check(list.iter().filter(|l| l.starts_with("WE;")).all(|l| l.split(';').count() == 7), &format!("zalozka {tab}: radky seznamu maji 7 poli"));
+            entries += ids.len();
+            for l in &list {
+                longest = longest.max(l.len());
+                dump.push_str(l);
+                dump.push('\n');
+            }
+            for id in &ids {
+                let d = ask(&mut a, &format!("D;{tab};{id}"))?;
+                let ok = d.first().is_some_and(|l| l.starts_with(&format!("WDB;{tab};{id};")))
+                    && d.last().map(String::as_str) == Some(&format!("WDX;{tab};{id}")[..])
+                    && d.len() >= 4;
+                if ok {
+                    details += 1;
+                } else {
+                    println!("sonda wiki: polozka {tab}/{id} nema detail");
+                }
+                for l in &d {
+                    longest = longest.max(l.len());
+                    if let Some(rest) = l.strip_prefix("WDL;") {
+                        links += 1;
+                        let target = rest.split(';').next().unwrap_or("");
+                        if !ids.iter().any(|i| i == target) {
+                            dead += 1;
+                            println!("sonda wiki: odkaz {tab}/{id} -> {target} nikam nevede");
+                        }
+                    }
+                    dump.push_str("    ");
+                    dump.push_str(l);
+                    dump.push('\n');
+                }
+            }
+        }
+        std::fs::write(path, &dump)?;
+        t.check(details == entries, &format!("detail ma vsech {entries} polozek ({details})"));
+        t.check(dead == 0, &format!("vsech {links} odkazu vede na polozku"));
+        t.check(longest <= 240, &format!("nejdelsi radek {longest} znaku se vejde do zpravy addonu"));
+        t.check(!dump.contains('|'), "v textech neni svislitko");
+        let unknown = ask(&mut a, "D;1;nic")?;
+        t.check(unknown.is_empty(), "neznama polozka: jen konec odpovedi");
+        let state = menu(&mut a, "S")?;
+        t.check(field(&state, "LS", 1).is_some(), "lobby po encyklopedii odpovida dal");
+
+        // Ze hry: seznam jednotek a detail prvni jednotky prikazem addonu.
+        t.check(enter(&mut a)? == HD_INSTANCE_MAP, "A je ve hre");
+        game(&mut a, 3.0);
+        a.session.send_addon_message(CHAT_TYPE_PARTY, None, "HD\tW;L;1")?;
+        let (lines, _) = game(&mut a, 3.0);
+        let got = lines.iter().filter(|l| l.starts_with("WE;")).count();
+        t.check(lines.iter().any(|l| l == "WB;1") && lines.iter().any(|l| l == "WX;1") && got >= 100, &format!("ze hry: seznam jednotek ({got} radku)"));
+        a.session.send_addon_message(CHAT_TYPE_PARTY, None, "HD\tW;D;1;u90300")?;
+        let (lines, _) = game(&mut a, 2.0);
+        t.check(
+            lines.iter().any(|l| l.starts_with("WDB;1;u90300;")) && lines.iter().any(|l| l == "WDX;1;u90300")
+                && lines.iter().any(|l| l.starts_with("WDL;u90301;")),
+            "ze hry: detail jednotky se stromem vylepseni",
+        );
+        println!("sonda wiki: {entries} polozek, {links} odkazu, nejdelsi radek {longest}, vypis v {path}");
+        if t.bad > 0 {
+            bail!("sonda wiki: {} kontrol neproslo", t.bad);
+        }
+        println!("sonda wiki: vse v poradku");
+        return Ok(());
+    }
+
     let mut a = connect(&spec("HD_PROBE_A")?, "Sondaa", 1, 1)?;
     let mut b = connect(&spec("HD_PROBE_B")?, "Sondab", 3, 3)?;
     let mut c = connect(&spec("HD_PROBE_C")?, "Sondac", 1, 8)?;
