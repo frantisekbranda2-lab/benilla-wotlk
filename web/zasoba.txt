@@ -16246,6 +16246,8 @@
 /data/creature/siegevehicle/siegevehicle01.skin
 /data/creature/siegevehicle/siegevehiclealliance_01.blp
 /data/creature/siegevehicle/siegevehiclealliance_02.blp
+/data/creature/siegevehicle/siegevehiclehorde_01.blp
+/data/creature/siegevehicle/siegevehiclehorde_02.blp
 /data/creature/silithid/aurokkskintan.blp
 /data/creature/silithid/silithid.m2
 /data/creature/silithid/silithid00.skin
