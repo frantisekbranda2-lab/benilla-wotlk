@@ -178,6 +178,25 @@ pub(crate) fn plugin(app: &mut App) {
     );
     app.net_handler(benilla_protocol::SessionEventKind::HdData, on_hd_data);
     app.add_systems(Startup, mark_auto_login);
+    #[cfg(target_arch = "wasm32")]
+    app.add_systems(Last, leave_page_on_exit);
+}
+
+/// Klient v prohlizeci nema co ukoncit: konec hry (Odhlasit v menu, Exit Game ve hre) preda
+/// strance, ktera hrace odhlasi a ukaze sve prihlaseni (`window.__benilla_quit`, web/index.html).
+#[cfg(target_arch = "wasm32")]
+fn leave_page_on_exit(mut exits: MessageReader<AppExit>) {
+    use wasm_bindgen::JsCast;
+    if exits.read().next().is_none() {
+        return;
+    }
+    let global = js_sys::global();
+    let hook = js_sys::Reflect::get(&global, &"__benilla_quit".into())
+        .ok()
+        .and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+    if let Some(hook) = hook {
+        let _ = hook.call0(&global);
+    }
 }
 
 /// Klient se prihlasuje sam (jmeno a heslo dala stranka nebo prostredi, [`crate::run_mode::env_login`]):

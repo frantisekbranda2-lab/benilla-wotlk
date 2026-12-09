@@ -3829,9 +3829,11 @@
 /hd/assets/castle/castle.glb.meta
 /hd/assets/ui/loading.png
 /hd/glue/herodefenseglue/hdcommon.lua
+/hd/glue/herodefenseglue/hdcontrols.lua
 /hd/glue/herodefenseglue/hdcreate.lua
 /hd/glue/herodefenseglue/hdlobby.lua
 /hd/glue/herodefenseglue/hdlogin.lua
+/hd/glue/herodefenseglue/hdoptions.lua
 /hd/glue/herodefenseglue/hdselect.lua
 /hd/glue/herodefenseglue/hdwiki.lua
 /hd/glue/herodefenseglue/herodefenseglue.toc
@@ -3873,6 +3875,7 @@
 /hd/interface/addons/herodefense/skin/glow.tga
 /hd/interface/addons/herodefense/skin/ring.tga
 /hd/interface/addons/herodefense/skin/shadow.tga
+/hd/interface/addons/herodefense/skincontrols.lua
 /hd/interface/addons/herodefense/social.lua
 /hd/interface/addons/herodefense/sounds.lua
 /hd/interface/addons/herodefense/spellbook.lua

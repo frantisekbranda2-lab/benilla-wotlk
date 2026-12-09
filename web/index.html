@@ -166,6 +166,13 @@
   </form>
 </div>
 <script>
+  // Konec hry v klientovi (Odhlasit v menu, Exit Game ve hre): odhlasit stranku a ukazat jeji
+  // prihlaseni. Vola ho klient (benilla-app hero_defense.rs).
+  window.__benilla_quit = () => {
+    fetch('/api/logout', { method: 'POST', cache: 'no-store' })
+      .catch(() => {})
+      .finally(() => location.reload());
+  };
   // Nastaveni klienta, ktere je na Windows v promennych prostredi (`benilla_app::webenv`):
   // slozky Hero Defense na serveru stranky. Prihlaseni z adresy (`?user=&pass=`, klic
   // `dev_query_creds`) zapina az skript nize a jen na serveru pro zkousky na tomto pocitaci;
