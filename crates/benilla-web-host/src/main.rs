@@ -43,7 +43,7 @@ const AUTH_PORT: u16 = 3724;
 
 #[derive(Parser)]
 #[command(
-    about = "Server stranky pro klienta Hero Defense v prohlizeci. Bez prepinacu jen pro zkousky \
+    about = "Server stranky pro klienta Argent Stand v prohlizeci. Bez prepinacu jen pro zkousky \
              na tomto pocitaci; pro kamarady s --auth --tls."
 )]
 struct Cli {

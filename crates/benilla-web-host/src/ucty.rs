@@ -137,7 +137,7 @@ impl Config {
             db_auth: db_name(&map, "db_auth", "acore_auth")?,
             db_chars: db_name(&map, "db_characters", "acore_characters")?,
             smtp,
-            from: get("posta_od", "Hero Defense <hd@localhost>")
+            from: get("posta_od", "Argent Stand <hd@localhost>")
                 .parse()
                 .context("posta_od")?,
             admins,
@@ -647,12 +647,12 @@ impl Ucty {
             let name = user.clone();
             tokio::spawn(async move {
                 let body = format!(
-                    "Ahoj,\r\n\r\ntvoje žádost o účet {name} ve hře Hero Defense byla schválena. \
+                    "Ahoj,\r\n\r\ntvoje žádost o účet {name} ve hře Argent Stand byla schválena. \
                      Přihlásíš se jménem a heslem, které jsi zadal při registraci.\r\n\r\n{site}\r\n"
                 );
                 if let Err(e) = ucty
                     .posta
-                    .send(&[to], "Hero Defense: účet je schválený", &body)
+                    .send(&[to], "Argent Stand: účet je schválený", &body)
                     .await
                 {
                     eprintln!("{} ucty: e-mail zadateli neodesel: {e:#}", crate::stamp());
@@ -865,9 +865,9 @@ async fn register(
         None => "Žádost schválíš na stránce správy (sprava.html na adrese hry).\r\n".to_owned(),
     };
     ucty.mail_admins(
-        format!("Hero Defense: žádost o účet {user}"),
+        format!("Argent Stand: žádost o účet {user}"),
         format!(
-            "Nová žádost o účet ve hře Hero Defense.\r\n\r\n\
+            "Nová žádost o účet ve hře Argent Stand.\r\n\r\n\
              Jméno účtu: {user}\r\nE-mail: {email}\r\nAdresa: {ip}\r\n\r\n{link}"
         ),
     );
