@@ -257,6 +257,9 @@ pub(crate) struct GluePreview {
     /// The stock screens' pane the scene fills, `[left, right, top, bottom]` as window fractions
     /// from the top-left ([`super::framing::stock_pane_view`]); `None` frames pane-less.
     pub(crate) pane: Option<[f32; 4]>,
+    /// Hero Defense: the shown pane is the select screen's, a character standing on it or not
+    /// ([`hd_bare_select_scene`]).
+    pub(crate) select: bool,
     /// The stage's instance: a change starts the scene over, as each `SetModel` makes a new
     /// instance, the same file included.
     pub(crate) stage: u64,
@@ -279,6 +282,7 @@ impl Default for GluePreview {
             yaw: 0.0,
             fog: None,
             pane: None,
+            select: false,
             stage: 0,
             shown: 0,
             lights: Default::default(),
@@ -806,7 +810,8 @@ fn glue_ffx(
 /// HeroDefenseGlue, HdSelect.lua). S CVarem `hdMenuBackdrop` 1 se na obrazovce vyberu postavy
 /// schova cela scena (model a jeji castice, deti [`CreateScene::root`]); zustane hrdina (a mazlicek,
 /// ti stoji jinde) na pruhlednem pozadi a obrazek je pod nim. Svetlo sceny a misto hrdiny
-/// zustavaji. Login a tvorba postavy beze zmeny.
+/// zustavaji. Plati i pro ucet bez hrdiny (na scene nikdo nestoji, `look` je `None`): rozhoduje,
+/// ze je videt panel vyberu postavy ([`GluePreview::select`]). Login a tvorba postavy beze zmeny.
 pub(super) fn hd_bare_select_scene(
     preview: Res<GluePreview>,
     scene: Res<CreateScene>,
@@ -820,7 +825,7 @@ pub(super) fn hd_bare_select_scene(
         .as_deref()
         .and_then(|c| c.get("hdMenuBackdrop"))
         .is_some_and(|v| v == "1");
-    let bare = on && matches!(preview.look, Some(GlueLook::Select(_)));
+    let bare = on && (preview.select || matches!(preview.look, Some(GlueLook::Select(_))));
     if bare {
         let Ok(children) = kids.get(scene.root) else {
             return;
@@ -2410,5 +2415,30 @@ mod tests {
         // The hold is bounded: a look whose assembly never completes must not freeze the screen.
         assert!(!may_swap(true, true, false, GLUE_SWAP_HOLD_SECS - 0.01));
         assert!(may_swap(true, true, false, GLUE_SWAP_HOLD_SECS));
+    }
+
+    /// Hero Defense: s vlastnim obrazkem menu se scena vyberu postavy schova, i kdyz ucet nema
+    /// zadneho hrdinu (na scene nikdo nestoji); mimo vyber postavy se vrati.
+    #[test]
+    fn the_select_scene_is_bare_under_the_menu_backdrop_with_nobody_standing() {
+        let mut app = App::new();
+        let root = app.world_mut().spawn(Visibility::Inherited).id();
+        let pet = app.world_mut().spawn_empty().id();
+        let child = app.world_mut().spawn(Visibility::Inherited).id();
+        app.world_mut().entity_mut(root).add_child(child);
+        let mut cvars = crate::cvars::Cvars::default();
+        cvars.set("hdMenuBackdrop", "1");
+        app.insert_resource(CreateScene::empty(root, pet))
+            .insert_resource(cvars)
+            .init_resource::<GluePreview>()
+            .add_systems(Update, hd_bare_select_scene);
+        let see = |app: &mut App, select: bool| {
+            app.world_mut().resource_mut::<GluePreview>().select = select;
+            app.update();
+            *app.world().get::<Visibility>(child).unwrap()
+        };
+        assert_eq!(see(&mut app, false), Visibility::Inherited, "login, tvorba postavy");
+        assert_eq!(see(&mut app, true), Visibility::Hidden, "vyber postavy bez hrdiny");
+        assert_eq!(see(&mut app, false), Visibility::Inherited, "scena se vraci");
     }
 }

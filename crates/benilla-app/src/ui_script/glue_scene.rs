@@ -149,6 +149,10 @@ pub(crate) fn feed_stock_glue_preview(
         feed.instance = instance;
         preview.stage = preview.stage.wrapping_add(1);
     }
+    let select = pane.as_ref().is_some_and(|p| p.select);
+    if preview.select != select {
+        preview.select = select;
+    }
     let rect = pane.as_ref().and_then(|p| p.rect);
     if preview.pane != rect {
         preview.pane = rect;
