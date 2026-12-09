@@ -64,7 +64,7 @@ const MAX_BODY: usize = 1024;
 const MAX_CREDENTIAL: usize = 16;
 
 /// Adresy, ktere jdou i bez sezeni: prihlasovaci stranka a jeji tri dotazy.
-const OPEN_PATHS: [&str; 9] = [
+const OPEN_PATHS: [&str; 10] = [
     "/",
     "/index.html",
     "/api/session",
@@ -77,6 +77,8 @@ const OPEN_PATHS: [&str; 9] = [
     "/api/zadost",
     "/zadost.html",
     "/sprava.html",
+    // Logo hry na prihlasovaci strance.
+    "/logo.webp",
 ];
 
 /// Vysledek overeni jmena a hesla.

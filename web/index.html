@@ -9,10 +9,14 @@
   #stav { position: fixed; left: 0; right: 0; top: 45%; text-align: center; color: #c8b27a;
           font: 18px/1.5 Georgia, serif; pointer-events: none; }
   #stav.chyba { color: #e06c5a; pointer-events: auto; white-space: pre-wrap; padding: 0 10%; }
-  #prihlaseni { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  #prihlaseni { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                overflow-y: auto;
                 background: radial-gradient(ellipse at center, #1c1508 0%, #000 75%);
                 font: 16px/1.4 Georgia, serif; color: #c8b27a; }
   #prihlaseni[hidden], #stav[hidden] { display: none; }
+  /* Logo hry nad formularem, cele a s mezerou; na nizkem okne se zmensi, at se formular vejde. */
+  #logo { display: block; width: 480px; max-width: 92vw; height: auto; max-height: 34vh; object-fit: contain;
+          margin: 0 0 14px; flex: none; }
   #prihlaseni form { box-sizing: border-box; width: 320px; max-width: 92vw; padding: 26px 30px 20px;
                      border: 1px solid #5a4a22; border-radius: 6px; background: #0d0a05;
                      box-shadow: 0 0 60px #000; }
@@ -119,8 +123,8 @@
 <!-- Prihlaseni pro kamarady. Ukaze se jen na serveru s prihlasenim (`/api/session` rekne `auth`).
      Skutecny formular se jmeny poli `username` a `password`, aby ho umel vyplnit spravce hesel. -->
 <div id="prihlaseni" hidden>
+  <img id="logo" src="/logo.webp" alt="Argent Stand" width="960" height="480">
   <form method="post" autocomplete="on">
-    <h1>Argent Stand</h1>
     <label for="ucet">Účet</label>
     <input id="ucet" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="16" required>
     <label for="heslo">Heslo</label>

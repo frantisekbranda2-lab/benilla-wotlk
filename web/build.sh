@@ -26,7 +26,7 @@ mkdir -p "$CIL"
 "$BINDGEN" --target web --no-typescript --out-dir "$CIL" "$WASM"
 cp web/index.html web/wasi_stubs.js web/zasoba.js "$CIL/"
 # Stranky zadosti o ucet a spravy uctu (server stranky s --ucty).
-cp web/zadost.html web/sprava.html "$CIL/"
+cp web/zadost.html web/sprava.html web/logo.webp "$CIL/"
 # Seznam souboru, ktere si stranka stahne do zasoby v prohlizeci jeste pred startem klienta
 # (cte ho server stranky; jak vznika, je v docs/WEB_KLIENT.md).
 cp web/zasoba.txt "$CIL/" 2>/dev/null || echo "web/zasoba.txt chybi: klient bude cist kazdy soubor zvlast"
