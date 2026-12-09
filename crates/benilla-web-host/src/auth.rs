@@ -64,12 +64,19 @@ const MAX_BODY: usize = 1024;
 const MAX_CREDENTIAL: usize = 16;
 
 /// Adresy, ktere jdou i bez sezeni: prihlasovaci stranka a jeji tri dotazy.
-const OPEN_PATHS: [&str; 5] = [
+const OPEN_PATHS: [&str; 9] = [
     "/",
     "/index.html",
     "/api/session",
     "/api/login",
     "/api/logout",
+    // Zadost o ucet a jeji schvaleni odkazem z e-mailu (`ucty`): zadatel ucet jeste nema a spravce
+    // se prokazuje klicem z odkazu. Stranka spravy sama nic neprozradi, data ji da az `/api/sprava`
+    // se sezenim spravce.
+    "/api/registrace",
+    "/api/zadost",
+    "/zadost.html",
+    "/sprava.html",
 ];
 
 /// Vysledek overeni jmena a hesla.
@@ -328,6 +335,8 @@ pub struct Auth {
     inner: Mutex<Inner>,
     slots: Arc<tokio::sync::Semaphore>,
     rng: ring::rand::SystemRandom,
+    /// Server umi prijimat zadosti o ucet (`--ucty`): stranka nabidne registraci.
+    registration: std::sync::atomic::AtomicBool,
 }
 
 /// Dotaz s platnym sezenim; branou vlozeny do dotazu pro dalsi zpracovani (`/ws`).
@@ -360,7 +369,14 @@ impl Auth {
             inner: Mutex::default(),
             slots: Arc::new(tokio::sync::Semaphore::new(VERIFY_SLOTS)),
             rng: ring::rand::SystemRandom::new(),
+            registration: std::sync::atomic::AtomicBool::new(false),
         })
+    }
+
+    /// Od ted stranka nabizi registraci (`/api/session` rekne `registrace: true`).
+    pub fn offer_registration(&self) {
+        self.registration
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -401,7 +417,7 @@ impl Auth {
     }
 
     /// Jmeno uctu, pokud dotaz nese platne sezeni.
-    fn session_user(&self, headers: &HeaderMap) -> Option<(Arc<str>, Arc<str>)> {
+    pub(crate) fn session_user(&self, headers: &HeaderMap) -> Option<(Arc<str>, Arc<str>)> {
         let token = self.token_of(headers)?;
         let user = self.lock().sessions.user(token, Instant::now())?;
         Some((Arc::from(token), user))
@@ -475,7 +491,7 @@ fn host_is_local(host: &str) -> bool {
         || name.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
-fn json(status: StatusCode, body: serde_json::Value) -> Response {
+pub(crate) fn json(status: StatusCode, body: serde_json::Value) -> Response {
     (
         status,
         [
@@ -549,6 +565,9 @@ async fn session(State(auth): State<Arc<Auth>>, headers: HeaderMap) -> Response 
             "auth": auth.enabled,
             "dev": !auth.enabled,
             "user": user.as_deref(),
+            "registrace": auth
+                .registration
+                .load(std::sync::atomic::Ordering::Relaxed),
         }),
     )
 }
@@ -567,15 +586,7 @@ async fn login(
         );
     }
     // Jen JSON: formular z cizi stranky ho bez svoleni serveru poslat neumi.
-    let is_json = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| {
-            v.trim_start()
-                .to_ascii_lowercase()
-                .starts_with("application/json")
-        });
-    if !is_json {
+    if !is_json(&headers) {
         return json(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             serde_json::json!({ "error": "format" }),
@@ -688,7 +699,19 @@ async fn login(
     }
 }
 
-fn locked(wait: Duration) -> Response {
+/// Je telo dotazu JSON? Formular z cizi stranky ho bez svoleni serveru poslat neumi.
+pub(crate) fn is_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.trim_start()
+                .to_ascii_lowercase()
+                .starts_with("application/json")
+        })
+}
+
+pub(crate) fn locked(wait: Duration) -> Response {
     let secs = wait.as_secs().max(1);
     let mut response = json(
         StatusCode::TOO_MANY_REQUESTS,

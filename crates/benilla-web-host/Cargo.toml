@@ -34,6 +34,12 @@ rcgen = { version = "0.14", default-features = false, features = ["crypto", "rin
 ring = "0.17"
 # Platnost certifikatu (typ data, ktery chce `rcgen`) a mistni cas ve vypisu na konzoli.
 time = { version = "0.3", features = ["local-offset"] }
+# Zadosti o ucet a sprava uctu (`--ucty`): jen tady server stranky saha do databaze hry. Ucet
+# zaklada ze soli a overovace SRP6 (`benilla_srp::generate_account`), heslo se nikam neuklada.
+benilla-srp = { path = "../benilla-srp" }
+mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"] }
+# E-maily spravcum o novych zadostech; TLS pres rustls a ring jako zbytek serveru.
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots", "hostname"] }
 
 [dev-dependencies]
 # `oneshot` pro zkousky smerovace bez site.

@@ -19,8 +19,10 @@ mod auth;
 mod data;
 mod listen;
 mod loose;
+mod posta;
 mod static_site;
 mod tls;
+mod ucty;
 mod ws;
 mod zasoba;
 
@@ -101,6 +103,11 @@ struct Cli {
     /// pak chrani jen prihlaseni hernim uctem a brzda hadani hesel.
     #[arg(long, conflicts_with = "allow")]
     public: bool,
+    /// Soubor s nastavenim zadosti o ucet a spravy uctu (databaze hry, posta, spravci; vzor je
+    /// `ucty.vzor` u skriptu hostingu). S nim stranka nabizi registraci a spravu uctu
+    /// (`sprava.html`). Jen s `--auth`. Nesmi byt v gitu.
+    #[arg(long, requires = "auth")]
+    ucty: Option<PathBuf>,
 }
 
 /// Cas pro vypis na konzoli (`4.12. 14:05:09`; mistni, a kdyz ho system neda, svetovy).
@@ -310,6 +317,13 @@ async fn main() -> Result<()> {
         cli.tls,
         auth::srp_verifier(&cli.upstream, AUTH_PORT),
     );
+    let ucty = match &cli.ucty {
+        Some(file) => {
+            let config = ucty::Config::load(file)?;
+            Some(ucty::Ucty::open(config, Arc::clone(&auth), cli.state.as_deref()).await?)
+        }
+        None => None,
+    };
     let roots: loose::Roots = Arc::new(roots);
     let zasoba = Arc::new(zasoba::Zasoba::new(
         Arc::clone(&data),
@@ -331,6 +345,10 @@ async fn main() -> Result<()> {
             Arc::clone(&auth),
         ))
         .merge(auth::router(Arc::clone(&auth)))
+        .merge(
+            ucty.as_ref()
+                .map_or_else(axum::Router::new, |ucty| ucty::router(Arc::clone(ucty))),
+        )
         .merge(static_site::router(&cli.www))
         // Brana je pred vsim vcetne stranky: kontrola puvodu dotazu a (s `--auth`) sezeni.
         .layer(axum::middleware::from_fn_with_state(auth, auth::gate))
@@ -376,6 +394,10 @@ async fn main() -> Result<()> {
             "ZADNE, jen pro zkousky na tomto pocitaci"
         }
     );
+    match &ucty {
+        Some(ucty) => eprintln!("  zadosti o ucet a sprava uctu: {}", ucty.summary()),
+        None => eprintln!("  zadosti o ucet a sprava uctu: vypnute (--ucty)"),
+    }
     if cli.public {
         eprintln!("  povolene site: VSECHNY (--public), data chrani jen prihlaseni hernim uctem");
     } else if friends {

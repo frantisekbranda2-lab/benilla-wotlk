@@ -29,7 +29,13 @@
   #hlaska { min-height: 2.8em; margin: 14px 0 0; font-size: 14px; text-align: center; color: #c8b27a; }
   #hlaska.chyba { color: #e06c5a; }
   #sezeni { margin: 8px 0 0; font-size: 12px; text-align: center; color: #8a7a52; }
-  #sezeni a { color: #c8b27a; }
+  #sezeni a, .prepnout a { color: #c8b27a; }
+  .prepnout { margin: 10px 0 0; font-size: 13px; text-align: center; color: #8a7a52; }
+  .prepnout[hidden], #prihlaseni form[hidden] { display: none; }
+  #prihlaseni .napoveda { margin: 3px 0 0; font-size: 12px; color: #8a7a52; }
+  #hlaska-spravce { min-height: 2.8em; margin: 14px 0 0; font-size: 14px; text-align: center; color: #e06c5a; }
+  #hlaska-zadost { min-height: 2.8em; margin: 14px 0 0; font-size: 14px; text-align: center; color: #c8b27a; }
+  #hlaska-zadost.chyba { color: #e06c5a; }
   #pozadi { position: fixed; left: 10px; bottom: 8px; color: #c8b27a; font: 12px/1.4 Georgia, serif;
             opacity: .8; pointer-events: none; text-shadow: 0 0 3px #000, 0 0 3px #000; }
   #pozadi[hidden] { display: none; }
@@ -122,6 +128,37 @@
     <button id="vstup" type="submit">Přihlásit a hrát</button>
     <p id="hlaska"></p>
     <p id="sezeni" hidden></p>
+    <p id="k-registraci" class="prepnout" hidden>Nemáš účet? <a href="#">Požádej o něj</a></p>
+  </form>
+  <!-- E-mail spravce: ucet s pravy spravce ho mit musi (chodi na nej zadosti o ucet). Ukaze se po
+       prihlaseni spravci, ktery ho jeste nema, a bez nej hra nezacne. -->
+  <form id="email-spravce" method="post" hidden>
+    <h1>E-mail správce</h1>
+    <p class="napoveda">Účet správce musí mít e-mail: chodí na něj žádosti o nové účty. Zadej ho, pak hra pokračuje.</p>
+    <label for="spravce-email">E-mail</label>
+    <input id="spravce-email" name="email" type="email" autocomplete="email" maxlength="100" required>
+    <button id="spravce-ulozit" type="submit">Uložit a hrát</button>
+    <p id="hlaska-spravce" class="hlaska"></p>
+  </form>
+  <!-- Zadost o ucet: ukaze se jen na serveru, ktery zadosti prijima (`/api/session` rekne
+       `registrace`). Ucet vznikne, az zadost schvali spravce. -->
+  <form id="registrace" method="post" autocomplete="on" hidden>
+    <h1>Žádost o účet</h1>
+    <label for="novy-ucet">Jméno účtu</label>
+    <input id="novy-ucet" name="username" autocomplete="username" autocapitalize="none" spellcheck="false"
+           minlength="3" maxlength="16" pattern="[A-Za-z][A-Za-z0-9]{2,15}" required>
+    <p class="napoveda">3 až 16 písmen a číslic, začíná písmenem.</p>
+    <label for="nove-heslo">Heslo</label>
+    <input id="nove-heslo" name="password" type="password" autocomplete="new-password"
+           minlength="8" maxlength="16" required>
+    <p class="napoveda">8 až 16 znaků bez mezer a diakritiky.</p>
+    <label for="nove-heslo2">Heslo znovu</label>
+    <input id="nove-heslo2" name="password2" type="password" autocomplete="new-password" maxlength="16" required>
+    <label for="email">E-mail</label>
+    <input id="email" name="email" type="email" autocomplete="email" maxlength="100" required>
+    <button id="zadat" type="submit">Odeslat žádost</button>
+    <p id="hlaska-zadost"></p>
+    <p class="prepnout"><a href="#" id="k-prihlaseni">Zpět na přihlášení</a></p>
   </form>
 </div>
 <script>
@@ -382,8 +419,130 @@
 
   const cekani = (s) => (s >= 90 ? `${Math.ceil(s / 60)} min` : `${s} s`);
 
-  function formular(prihlaseny) {
+  // Formular zadosti o ucet a prepinani mezi nim a prihlasenim.
+  function registrace(prihlaseni) {
+    const form = document.getElementById('registrace');
+    const hlaska = document.getElementById('hlaska-zadost');
+    const tlacitko = document.getElementById('zadat');
+    const odkaz = document.getElementById('k-registraci');
+    const rekni = (text, jeChyba) => {
+      hlaska.className = jeChyba ? 'chyba' : '';
+      hlaska.textContent = text;
+    };
+    const prepni = (naRegistraci) => {
+      prihlaseni.hidden = naRegistraci;
+      form.hidden = !naRegistraci;
+      (naRegistraci ? form : prihlaseni).username.focus();
+    };
+    odkaz.hidden = false;
+    odkaz.querySelector('a').addEventListener('click', (e) => { e.preventDefault(); prepni(true); });
+    document.getElementById('k-prihlaseni').addEventListener('click', (e) => { e.preventDefault(); prepni(false); });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (tlacitko.disabled) return;
+      if (form.password.value !== form.password2.value) {
+        rekni('Hesla se neshodují.', true);
+        return;
+      }
+      tlacitko.disabled = true;
+      rekni('Odesílám…', false);
+      let odpoved;
+      let telo = {};
+      try {
+        odpoved = await fetch('/api/registrace', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user: form.username.value.trim(),
+            pass: form.password.value,
+            email: form.email.value.trim(),
+          }),
+        });
+        telo = await odpoved.json().catch(() => ({}));
+      } catch {
+        rekni('Server stránky neodpovídá. Zkus to za chvíli.', true);
+        tlacitko.disabled = false;
+        return;
+      }
+      if (odpoved.ok && telo.ok) {
+        form.password.value = '';
+        form.password2.value = '';
+        // Tlacitko zustava vypnute: jedna zadost staci.
+        rekni('Žádost je odeslaná. Až ji správce schválí, přijde ti e-mail a můžeš se přihlásit.', false);
+        return;
+      }
+      const zpravy = {
+        jmeno: 'Jméno účtu má mít 3 až 16 písmen a číslic a začínat písmenem.',
+        heslo: 'Heslo má mít 8 až 16 znaků bez mezer a diakritiky.',
+        email: 'Tohle nevypadá jako e-mailová adresa.',
+        email_obsazen: 'S tímto e-mailem už žádost nebo účet existuje.',
+        jmeno_obsazeno: 'Tohle jméno účtu už je zabrané, zvol jiné.',
+        limit: 'Žádostí teď přišlo příliš mnoho. Zkus to později.',
+        locked: `Příliš mnoho pokusů. Zkus to znovu za ${cekani(telo.wait || 60)}.`,
+        zavreno: 'Registrace je teď zavřená.',
+        odmitnuto: 'Žádost nejde přijmout.',
+        server: 'Server teď žádost nepřijal. Zkus to za chvíli.',
+      };
+      rekni(zpravy[telo.error] || `Žádost se nepovedla (${odpoved.status}).`, true);
+      tlacitko.disabled = false;
+    });
+  }
+
+  // Spravce bez e-mailu ho musi zadat driv, nez hra zacne. Vraci se, az je e-mail zapsany (nebo
+  // hned, kdyz ucet spravce neni, e-mail ma, nebo server zadosti o ucet neumi).
+  async function emailSpravce(prihlaseni) {
+    let ucet;
+    try {
+      const odpoved = await fetch('/api/ucet', { cache: 'no-store' });
+      if (!odpoved.ok) return;
+      ucet = await odpoved.json();
+    } catch {
+      return;
+    }
+    if (!ucet.email_chybi) return;
+    const form = document.getElementById('email-spravce');
+    const hlaska = document.getElementById('hlaska-spravce');
+    const tlacitko = document.getElementById('spravce-ulozit');
+    prihlaseni.hidden = true;
+    form.hidden = false;
+    form.email.focus();
+    await new Promise((hotovo) => {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (tlacitko.disabled) return;
+        tlacitko.disabled = true;
+        hlaska.textContent = '';
+        let odpoved;
+        let telo = {};
+        try {
+          odpoved = await fetch('/api/ucet/email', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: form.email.value.trim() }),
+          });
+          telo = await odpoved.json().catch(() => ({}));
+        } catch {
+          odpoved = null;
+        }
+        if (odpoved && odpoved.ok && telo.ok) {
+          hotovo();
+          return;
+        }
+        const zpravy = {
+          email: 'Tohle nevypadá jako e-mailová adresa.',
+          email_obsazen: 'Tenhle e-mail už má jiný účet nebo žádost.',
+        };
+        hlaska.textContent = zpravy[telo.error] || 'E-mail se nepodařilo uložit. Zkus to za chvíli.';
+        tlacitko.disabled = false;
+      });
+    });
+  }
+
+  function formular(prihlaseny, sRegistraci) {
     const form = okno.querySelector('form');
+    if (sRegistraci) registrace(form);
     const hlaska = document.getElementById('hlaska');
     const tlacitko = document.getElementById('vstup');
     const rekni = (text, jeChyba) => {
@@ -432,6 +591,7 @@
       if (odpoved.ok && telo.ok) {
         // Formular zmizi ze stranky: podle toho prohlizec pozna povedene prihlaseni a nabidne
         // ulozeni hesla.
+        if (sRegistraci) await emailSpravce(form);
         okno.remove();
         spust(ucet);
         return;
@@ -461,7 +621,7 @@
       return;
     }
     if (sezeni.auth) {
-      formular(sezeni.user);
+      formular(sezeni.user, sezeni.registrace);
       return;
     }
     if (sezeni.dev) window.__benilla_env.dev_query_creds = '1';

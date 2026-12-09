@@ -374,7 +374,7 @@ async fn without_a_session_only_the_login_page_and_its_api_answer() {
         StatusCode::UNAUTHORIZED
     );
     let (_, body) = get_path(&app, "/api/session", None).await;
-    assert_eq!(body, r#"{"auth":true,"dev":false,"user":null}"#);
+    assert_eq!(body, r#"{"auth":true,"dev":false,"registrace":false,"user":null}"#);
 }
 
 #[tokio::test]
@@ -400,7 +400,7 @@ async fn a_login_opens_the_data_and_a_logout_closes_it_again() {
         (StatusCode::OK, "stranka".into())
     );
     let (_, body) = get_path(&app, "/api/session", Some(&cookie)).await;
-    assert_eq!(body, r#"{"auth":true,"dev":false,"user":"HDTEST"}"#);
+    assert_eq!(body, r#"{"auth":true,"dev":false,"registrace":false,"user":"HDTEST"}"#);
 
     let logout = request("POST", "/api/logout", "26.1.2.3")
         .header(header::COOKIE, &cookie)
@@ -580,7 +580,7 @@ async fn without_auth_the_server_answers_only_as_this_computer() {
         StatusCode::OK
     );
     let (_, _, body) = send(&app, local("127.0.0.1:8090", "/api/session")).await;
-    assert_eq!(body, r#"{"auth":false,"dev":true,"user":null}"#);
+    assert_eq!(body, r#"{"auth":false,"dev":true,"registrace":false,"user":null}"#);
     // Jmeno, ktere se jen preklada na 127.0.0.1, data nedostane.
     assert_eq!(
         send(&app, local("evil.example:8090", "/data/soubor"))

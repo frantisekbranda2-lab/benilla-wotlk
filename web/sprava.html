@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="cs">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Hero Defense: správa účtů</title>
+<style>
+  html, body { margin: 0; min-height: 100%; background: #0b0905; font: 14px/1.45 Verdana, Arial, sans-serif; color: #d8c89a; }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 14px 20px; border-bottom: 1px solid #5a4a22; background: #120e07; }
+  header h1 { margin: 0; font: normal 22px Georgia, serif; color: #f0d890; }
+  header .kdo { margin-left: auto; font-size: 12px; color: #8a7a52; }
+  main { padding: 6px 20px 40px; }
+  h2 { margin: 26px 0 8px; font: normal 18px Georgia, serif; color: #f0d890; }
+  h2 small { font: 12px Verdana, Arial, sans-serif; color: #8a7a52; }
+  a { color: #c8b27a; }
+  .tabulka { overflow-x: auto; border: 1px solid #3a3018; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; white-space: nowrap; }
+  th, td { padding: 5px 10px; text-align: left; border-bottom: 1px solid #2a2212; }
+  th { position: sticky; top: 0; font-weight: normal; font-size: 12px; color: #8a7a52; background: #16110a; cursor: default; }
+  th.radit { cursor: pointer; }
+  th.radit:hover { color: #d8c89a; }
+  td.cislo, th.cislo { text-align: right; font-variant-numeric: tabular-nums; }
+  tr:last-child td { border-bottom: 0; }
+  tr.ceka td { background: #1d1708; }
+  tr.zablokovany td { color: #8a6a5a; }
+  .prazdne { padding: 12px; color: #8a7a52; }
+  .stav { padding: 1px 7px; border-radius: 9px; font-size: 12px; }
+  .stav.ceka { color: #1a1206; background: #c8a24a; }
+  .stav.schvalena { color: #b8d8a0; background: #23351a; }
+  .stav.zamitnuta, .stav.blok { color: #e8b0a0; background: #45201a; }
+  .stav.online { color: #b8d8a0; background: #23351a; }
+  .stav.gm { color: #c8d8f0; background: #1f2c45; }
+  button, input, select { font: inherit; }
+  button { padding: 3px 10px; color: #1a1206; background: #c8a24a; border: 0; border-radius: 3px; cursor: pointer; }
+  button:hover { background: #dcb65c; }
+  button.vedlejsi { color: #e8dcb8; background: #3a3018; }
+  button.vedlejsi:hover { background: #4c4022; }
+  button.zle { color: #f4e9c8; background: #5a2a22; }
+  button.zle:hover { background: #74352b; }
+  button:disabled { opacity: .5; cursor: default; }
+  input, select { box-sizing: border-box; padding: 4px 8px; color: #f4e9c8; background: #1a140a; border: 1px solid #5a4a22; border-radius: 3px; }
+  input:focus, select:focus { outline: none; border-color: #c8a24a; }
+  input[type=number] { width: 80px; }
+  .radek { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
+  .radek label { color: #8a7a52; }
+  #hledat { width: 300px; max-width: 100%; }
+  #hlaska { position: fixed; right: 16px; bottom: 14px; max-width: 70vw; padding: 8px 14px; border-radius: 4px; color: #f4e9c8; background: #23351a; box-shadow: 0 2px 14px #000; }
+  #hlaska.chyba { background: #5a2a22; }
+  #brana, .brana { box-sizing: border-box; width: 340px; max-width: 94vw; margin: 12vh auto 0; padding: 24px 28px; border: 1px solid #5a4a22; border-radius: 6px; background: #0d0a05; }
+  #brana h2, .brana h2 { margin-top: 0; text-align: center; }
+  #brana label, .brana label { display: block; margin: 10px 0 3px; color: #8a7a52; }
+  #brana input, .brana input { width: 100%; padding: 7px 9px; }
+  #brana button, .brana button { width: 100%; margin-top: 16px; padding: 8px; }
+  #brana p, .brana p { min-height: 1.4em; margin: 12px 0 0; text-align: center; color: #e06c5a; }
+  .poznamka { margin: 6px 0; font-size: 12px; color: #8a7a52; }
+  [hidden] { display: none !important; }
+</style>
+<header>
+  <h1>Hero Defense: správa účtů</h1>
+  <a href="/">Hra</a>
+  <span class="kdo" id="kdo"></span>
+</header>
+
+<!-- Prihlaseni: stejne jako do hry, hernim uctem. Spravu uvidi jen ucet s pravy spravce hry. -->
+<form id="brana" method="post" autocomplete="on" hidden>
+  <h2>Přihlášení správce</h2>
+  <label for="ucet">Účet</label>
+  <input id="ucet" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="16" required>
+  <label for="heslo">Heslo</label>
+  <input id="heslo" name="password" type="password" autocomplete="current-password" maxlength="16" required>
+  <button type="submit">Přihlásit</button>
+  <p id="brana-hlaska"></p>
+</form>
+
+<!-- Spravce bez e-mailu: nez uvidi spravu, musi ho zadat (chodi na nej zadosti o ucet). -->
+<form id="email-brana" class="brana" method="post" hidden>
+  <h2>E-mail správce</h2>
+  <label for="spravce-email">Účet správce musí mít e-mail: chodí na něj žádosti o nové účty.</label>
+  <input id="spravce-email" name="email" type="email" autocomplete="email" maxlength="100" required>
+  <button type="submit">Uložit</button>
+  <p id="email-hlaska"></p>
+</form>
+
+<main id="obsah" hidden>
+  <div class="radek">
+    <label for="hledat">Filtr</label>
+    <input id="hledat" type="search" placeholder="jméno, e-mail nebo adresa (IP)">
+    <button class="vedlejsi" id="obnovit" type="button">Obnovit</button>
+    <span class="poznamka" id="posta"></span>
+  </div>
+
+  <h2>Žádosti <small id="zadosti-pocet"></small></h2>
+  <div class="tabulka"><table id="zadosti">
+    <thead><tr><th>Stav</th><th>Jméno účtu</th><th>E-mail</th><th>Adresa</th><th>Podáno</th><th>Rozhodnuto</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+
+  <h2>Účty <small id="ucty-pocet"></small></h2>
+  <p class="poznamka">Čas na serveru je čas přihlášení do hry (lobby i hra), čas ve hře jen rozehrané hry.
+    Úroveň hrdiny se zapisuje od zavedení této stránky, u starších her chybí. Kliknutím na záhlaví se řadí.</p>
+  <div class="tabulka"><table id="ucty">
+    <thead><tr>
+      <th class="radit" data-klic="user">Účet</th>
+      <th class="radit" data-klic="email">E-mail</th>
+      <th class="radit" data-klic="joined">Založen</th>
+      <th class="radit" data-klic="last_login">Naposled</th>
+      <th class="radit" data-klic="last_ip">Adresa</th>
+      <th class="radit cislo" data-klic="games">Her</th>
+      <th class="radit cislo" data-klic="wins">Výher</th>
+      <th class="radit cislo" data-klic="level" title="Průměrná úroveň hrdiny na konci hry">Ø úroveň</th>
+      <th class="radit cislo" data-klic="waves" title="Průměrná dosažená vlna">Ø vlna</th>
+      <th class="radit cislo" data-klic="waves_max" title="Nejvyšší dosažená vlna">Max vlna</th>
+      <th class="radit cislo" data-klic="server_s">Na serveru</th>
+      <th class="radit cislo" data-klic="game_s">Ve hře</th>
+      <th></th>
+    </tr></thead>
+    <tbody></tbody>
+  </table></div>
+
+  <h2>Odmítané adresy a e-maily</h2>
+  <p class="poznamka">Žádost z odmítané adresy (IP nebo síť, např. 203.0.113.0/24) nebo s odmítaným e-mailem
+    (celá adresa, nebo doména jako @example.com) formulář nepřijme.</p>
+  <form class="radek" id="novy-filtr">
+    <select name="druh"><option value="ip">Adresa (IP)</option><option value="email">E-mail</option></select>
+    <input name="vzor" placeholder="203.0.113.7 nebo @example.com" maxlength="100" required>
+    <input name="poznamka" placeholder="poznámka" maxlength="100">
+    <button type="submit">Přidat</button>
+  </form>
+  <div class="tabulka"><table id="filtry">
+    <thead><tr><th>Druh</th><th>Vzor</th><th>Poznámka</th><th>Přidáno</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table></div>
+
+  <h2>Limity žádostí</h2>
+  <form id="limity">
+    <div class="radek">
+      <label><input type="checkbox" name="registrace"> Registrace je otevřená</label>
+    </div>
+    <div class="radek">
+      <label>Celkem nejvýš</label><input type="number" name="limit_celkem" min="0" max="100000">
+      <label>žádostí za</label><input type="number" name="limit_celkem_minut" min="1" max="1000000">
+      <label>minut</label>
+    </div>
+    <div class="radek">
+      <label>Z jedné adresy nejvýš</label><input type="number" name="limit_adresa" min="0" max="100000">
+      <label>žádostí za</label><input type="number" name="limit_adresa_minut" min="1" max="1000000">
+      <label>minut</label>
+    </div>
+    <div class="radek"><button type="submit">Uložit limity</button></div>
+  </form>
+</main>
+<div id="hlaska" hidden></div>
+<script>
+  // Sprava uctu: zadosti, ucty se statistikami her, odmitane adresy a limity. Data dava
+  // `/api/sprava/*` jen sezeni herniho uctu s pravy spravce hry; stranka sama nic nevi.
+  const $ = (id) => document.getElementById(id);
+  let data = null;
+  let razeni = { klic: 'user', dolu: false };
+
+  let hlaskaCas = 0;
+  function rekni(text, jeChyba) {
+    const prvek = $('hlaska');
+    prvek.textContent = text;
+    prvek.className = jeChyba ? 'chyba' : '';
+    prvek.hidden = false;
+    clearTimeout(hlaskaCas);
+    hlaskaCas = setTimeout(() => { prvek.hidden = true; }, jeChyba ? 8000 : 3500);
+  }
+
+  function prvek(znacka, text, trida) {
+    const p = document.createElement(znacka);
+    if (text !== undefined && text !== null) p.textContent = text;
+    if (trida) p.className = trida;
+    return p;
+  }
+
+  function tlacitko(text, trida, akce) {
+    const t = prvek('button', text, trida);
+    t.type = 'button';
+    t.addEventListener('click', async () => {
+      t.disabled = true;
+      await akce();
+      t.disabled = false;
+    });
+    return t;
+  }
+
+  function doba(s) {
+    if (!s) return '–';
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return h ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`;
+  }
+
+  const chyby = {
+    prihlaseni: 'Přihlášení vypršelo, načti stránku znovu.',
+    prava: 'Tento účet nemá práva správce.',
+    rozhodnuto: 'O žádosti už je rozhodnuto.',
+    obsazeno: 'Účet s tímto jménem nebo e-mailem už existuje. Žádost zamítni.',
+    neni: 'Žádost už neexistuje.',
+    spravce: 'Účet správce se odsud zablokovat nedá.',
+    vzor: 'Tohle není adresa (IP), síť, e-mail ani doména.',
+    server: 'Server teď dotaz nezpracoval. Zkus to za chvíli.',
+  };
+
+  // Posle zmenu a nacte prehled znovu. Vraci, jestli se povedla.
+  async function posli(cesta, telo, hotovo) {
+    let odpoved;
+    let vysledek = {};
+    try {
+      odpoved = await fetch('/api/sprava/' + cesta, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(telo),
+      });
+      vysledek = await odpoved.json().catch(() => ({}));
+    } catch {
+      rekni('Server stránky neodpovídá.', true);
+      return false;
+    }
+    if (!odpoved.ok || !vysledek.ok) {
+      rekni(chyby[vysledek.error] || `Nepovedlo se (${odpoved.status}).`, true);
+      await nacti();
+      return false;
+    }
+    rekni(hotovo, false);
+    await nacti();
+    return true;
+  }
+
+  function odpovida(hledane, ...pole) {
+    return !hledane || pole.some((p) => String(p || '').toLowerCase().includes(hledane));
+  }
+
+  function prazdny(telo, sloupcu, text) {
+    const radek = prvek('tr');
+    const bunka = prvek('td', text, 'prazdne');
+    bunka.colSpan = sloupcu;
+    radek.append(bunka);
+    telo.append(radek);
+  }
+
+  function vykresli() {
+    if (!data) return;
+    const hledane = $('hledat').value.trim().toLowerCase();
+    $('kdo').textContent = 'Přihlášen: ' + data.spravce;
+    $('posta').textContent = data.posta ? '' : 'Pošta není nastavená: e-maily o žádostech se jen ukládají na serveru.';
+
+    // Zadosti.
+    const zadosti = $('zadosti').tBodies[0];
+    zadosti.replaceChildren();
+    const nazvy = { ceka: 'čeká', schvalena: 'schválená', zamitnuta: 'zamítnutá' };
+    let cekajicich = 0;
+    for (const z of data.zadosti) {
+      if (z.state === 'ceka') cekajicich += 1;
+      if (!odpovida(hledane, z.user, z.email, z.ip)) continue;
+      const radek = prvek('tr', null, z.state === 'ceka' ? 'ceka' : '');
+      const stav = prvek('td');
+      stav.append(prvek('span', nazvy[z.state] || z.state, 'stav ' + z.state));
+      const akce = prvek('td');
+      if (z.state === 'ceka') {
+        akce.append(
+          tlacitko('Schválit', '', () => posli('zadost', { id: z.id, akce: 'schvalit' }, `Účet ${z.user} je založený.`)),
+          ' ',
+          tlacitko('Zamítnout', 'zle', () => posli('zadost', { id: z.id, akce: 'zamitnout' }, 'Žádost je zamítnutá.')),
+          ' ',
+        );
+      }
+      akce.append(
+        tlacitko('Odmítat adresu', 'vedlejsi', () => posli('filtr', { akce: 'pridat', druh: 'ip', vzor: z.ip, poznamka: 'žádost ' + z.user }, `Adresa ${z.ip} je odmítaná.`)),
+        ' ',
+        tlacitko('Smazat', 'vedlejsi', async () => {
+          if (!confirm(`Smazat žádost ${z.user}? E-mail ${z.email} pak může požádat znovu.`)) return;
+          await posli('zadost', { id: z.id, akce: 'smazat' }, 'Žádost je smazaná.');
+        }),
+      );
+      radek.append(stav, prvek('td', z.user), prvek('td', z.email), prvek('td', z.ip), prvek('td', z.created),
+        prvek('td', z.decided ? `${z.decided} (${z.by})` : ''), akce);
+      zadosti.append(radek);
+    }
+    if (!zadosti.rows.length) prazdny(zadosti, 7, data.zadosti.length ? 'Filtru nic neodpovídá.' : 'Žádné žádosti.');
+    $('zadosti-pocet').textContent = cekajicich ? `čeká ${cekajicich}` : 'žádná nečeká';
+
+    // Ucty.
+    const ucty = $('ucty').tBodies[0];
+    ucty.replaceChildren();
+    const serazene = [...data.ucty].sort((a, b) => {
+      const x = a[razeni.klic];
+      const y = b[razeni.klic];
+      const poradi = typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'cs');
+      return razeni.dolu ? -poradi : poradi;
+    });
+    let ukazano = 0;
+    for (const u of serazene) {
+      if (!odpovida(hledane, u.user, u.email, u.last_ip, u.reg_ip)) continue;
+      ukazano += 1;
+      const radek = prvek('tr', null, u.banned ? 'zablokovany' : '');
+      const jmeno = prvek('td', u.user + ' ');
+      if (u.gm > 0) jmeno.append(prvek('span', 'správce', 'stav gm'), ' ');
+      if (u.online) jmeno.append(prvek('span', 've hře', 'stav online'), ' ');
+      if (u.banned) jmeno.append(prvek('span', 'zablokovaný', 'stav blok'));
+      const adresa = prvek('td', u.last_ip);
+      if (u.reg_ip && u.reg_ip !== u.last_ip) adresa.title = 'Žádost přišla z ' + u.reg_ip;
+      const akce = prvek('td');
+      if (u.banned) {
+        akce.append(tlacitko('Odblokovat', 'vedlejsi', () => posli('ucet', { id: u.id, akce: 'odblokovat' }, `Účet ${u.user} je odblokovaný.`)));
+      } else if (u.gm < 3) {
+        akce.append(tlacitko('Zablokovat', 'zle', async () => {
+          const duvod = prompt(`Zablokovat účet ${u.user}? Hráč se nepřihlásí, dokud ho neodblokuješ. Důvod:`, '');
+          if (duvod === null) return;
+          await posli('ucet', { id: u.id, akce: 'zablokovat', duvod }, `Účet ${u.user} je zablokovaný.`);
+        }));
+      }
+      radek.append(jmeno, prvek('td', u.email), prvek('td', u.joined), prvek('td', u.last_login || '–'), adresa,
+        prvek('td', u.games, 'cislo'), prvek('td', u.wins, 'cislo'),
+        prvek('td', u.level ? u.level.toFixed(1) : '–', 'cislo'),
+        prvek('td', u.games ? u.waves.toFixed(1) : '–', 'cislo'),
+        prvek('td', u.games ? u.waves_max : '–', 'cislo'),
+        prvek('td', doba(u.server_s), 'cislo'), prvek('td', doba(u.game_s), 'cislo'), akce);
+      ucty.append(radek);
+    }
+    if (!ukazano) prazdny(ucty, 13, 'Filtru nic neodpovídá.');
+    $('ucty-pocet').textContent = ukazano === data.ucty.length ? `${ukazano}` : `${ukazano} z ${data.ucty.length}`;
+
+    // Pravidla.
+    const filtry = $('filtry').tBodies[0];
+    filtry.replaceChildren();
+    for (const f of data.filtry) {
+      const radek = prvek('tr');
+      const akce = prvek('td');
+      akce.append(tlacitko('Zrušit', 'vedlejsi', () => posli('filtr', { akce: 'smazat', id: f.id }, 'Pravidlo je zrušené.')));
+      radek.append(prvek('td', f.druh === 'ip' ? 'adresa' : 'e-mail'), prvek('td', f.vzor), prvek('td', f.poznamka), prvek('td', f.created), akce);
+      filtry.append(radek);
+    }
+    if (!data.filtry.length) prazdny(filtry, 5, 'Nic se neodmítá.');
+  }
+
+  function vyplnLimity() {
+    const form = $('limity');
+    form.registrace.checked = data.nastaveni.registrace;
+    for (const klic of ['limit_celkem', 'limit_celkem_minut', 'limit_adresa', 'limit_adresa_minut']) {
+      form[klic].value = data.nastaveni[klic];
+    }
+  }
+
+  // Nacte prehled. Vraci stav odpovedi (200, 401, 403, ...), 0 bez spojeni.
+  async function nacti(iLimity) {
+    let odpoved;
+    try {
+      odpoved = await fetch('/api/sprava/prehled', { cache: 'no-store' });
+    } catch {
+      rekni('Server stránky neodpovídá.', true);
+      return 0;
+    }
+    if (odpoved.ok) {
+      data = await odpoved.json();
+      vykresli();
+      if (iLimity) vyplnLimity();
+    }
+    return odpoved.status;
+  }
+
+  async function start() {
+    const stav = await nacti(true);
+    if (stav === 200) {
+      // Spravce bez e-mailu ho zada driv, nez spravu uvidi.
+      const ucet = await fetch('/api/ucet', { cache: 'no-store' }).then((o) => (o.ok ? o.json() : {})).catch(() => ({}));
+      if (ucet.email_chybi) {
+        $('obsah').hidden = true;
+        $('brana').hidden = true;
+        $('email-brana').hidden = false;
+        $('email-brana').email.focus();
+        return;
+      }
+    }
+    $('email-brana').hidden = true;
+    $('obsah').hidden = stav !== 200;
+    $('brana').hidden = stav === 200 || stav === 0;
+    if (stav === 403) $('brana-hlaska').textContent = 'Přihlášený účet nemá práva správce.';
+    else if (stav === 404) {
+      $('brana').hidden = true;
+      rekni('Správa účtů na tomto serveru není zapnutá.', true);
+    } else if (stav !== 200 && stav !== 401 && stav !== 0) rekni(`Přehled se nenačetl (${stav}).`, true);
+    if (!$('brana').hidden) $('brana').username.focus();
+  }
+
+  $('brana').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const hlaska = $('brana-hlaska');
+    hlaska.textContent = 'Přihlašuji…';
+    let odpoved;
+    let telo = {};
+    try {
+      odpoved = await fetch('/api/login', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user: form.username.value.trim(), pass: form.password.value }),
+      });
+      telo = await odpoved.json().catch(() => ({}));
+    } catch {
+      hlaska.textContent = 'Server stránky neodpovídá.';
+      return;
+    }
+    if (!odpoved.ok || !telo.ok) {
+      hlaska.textContent = telo.error === 'locked'
+        ? 'Příliš mnoho špatných pokusů, zkus to později.'
+        : telo.error === 'server' ? 'Herní server neodpovídá.' : 'Špatné jméno nebo heslo.';
+      form.password.select();
+      return;
+    }
+    form.password.value = '';
+    hlaska.textContent = '';
+    start();
+  });
+
+  $('email-brana').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const hlaska = $('email-hlaska');
+    hlaska.textContent = '';
+    let odpoved = null;
+    let telo = {};
+    try {
+      odpoved = await fetch('/api/ucet/email', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: form.email.value.trim() }),
+      });
+      telo = await odpoved.json().catch(() => ({}));
+    } catch { /* hlaska nize */ }
+    if (odpoved && odpoved.ok && telo.ok) {
+      start();
+      return;
+    }
+    const zpravy = { email: 'Tohle nevypadá jako e-mailová adresa.', email_obsazen: 'Tenhle e-mail už má jiný účet nebo žádost.' };
+    hlaska.textContent = zpravy[telo.error] || 'E-mail se nepodařilo uložit. Zkus to za chvíli.';
+  });
+
+  $('hledat').addEventListener('input', vykresli);
+  $('obnovit').addEventListener('click', () => nacti(true));
+  for (const zahlavi of document.querySelectorAll('#ucty th.radit')) {
+    zahlavi.addEventListener('click', () => {
+      const klic = zahlavi.dataset.klic;
+      razeni = { klic, dolu: razeni.klic === klic ? !razeni.dolu : zahlavi.classList.contains('cislo') };
+      vykresli();
+    });
+  }
+  $('novy-filtr').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const ok = await posli('filtr', { akce: 'pridat', druh: form.druh.value, vzor: form.vzor.value.trim(), poznamka: form.poznamka.value.trim() }, 'Pravidlo je přidané.');
+    if (ok) {
+      form.vzor.value = '';
+      form.poznamka.value = '';
+    }
+  });
+  $('limity').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const telo = { registrace: form.registrace.checked };
+    for (const klic of ['limit_celkem', 'limit_celkem_minut', 'limit_adresa', 'limit_adresa_minut']) {
+      const cislo = Number.parseInt(form[klic].value, 10);
+      if (Number.isFinite(cislo) && cislo >= 0) telo[klic] = cislo;
+    }
+    if (await posli('nastaveni', telo, 'Limity jsou uložené.')) vyplnLimity();
+  });
+  start();
+</script>
+</html>

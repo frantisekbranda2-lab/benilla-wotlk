@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="cs">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Hero Defense: žádost o účet</title>
+<style>
+  html, body { margin: 0; min-height: 100%; background: radial-gradient(ellipse at center, #1c1508 0%, #000 75%) fixed #000;
+               font: 16px/1.5 Georgia, serif; color: #c8b27a; }
+  main { box-sizing: border-box; width: 420px; max-width: 94vw; margin: 12vh auto 0; padding: 26px 30px;
+         border: 1px solid #5a4a22; border-radius: 6px; background: #0d0a05; box-shadow: 0 0 60px #000; }
+  h1 { margin: 0 0 16px; font-size: 24px; font-weight: normal; text-align: center; color: #f0d890; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0 0 18px; }
+  dt { color: #8a7a52; }
+  dd { margin: 0; color: #f4e9c8; overflow-wrap: anywhere; }
+  .tlacitka { display: flex; gap: 12px; }
+  button { flex: 1; padding: 10px; font: inherit; border: 0; border-radius: 3px; cursor: pointer; }
+  #schvalit { color: #1a1206; background: #c8a24a; }
+  #schvalit:hover { background: #dcb65c; }
+  #zamitnout { color: #f4e9c8; background: #5a2a22; }
+  #zamitnout:hover { background: #74352b; }
+  button:disabled { opacity: .5; cursor: default; }
+  #hlaska { min-height: 1.5em; margin: 16px 0 0; text-align: center; }
+  #hlaska.chyba { color: #e06c5a; }
+  p.odkaz { margin: 14px 0 0; font-size: 13px; text-align: center; }
+  a { color: #c8b27a; }
+  [hidden] { display: none !important; }
+</style>
+<main>
+  <h1>Žádost o účet</h1>
+  <dl id="udaje" hidden>
+    <dt>Jméno účtu</dt><dd id="jmeno"></dd>
+    <dt>E-mail</dt><dd id="email"></dd>
+    <dt>Adresa</dt><dd id="adresa"></dd>
+    <dt>Podáno</dt><dd id="podano"></dd>
+  </dl>
+  <div class="tlacitka" id="tlacitka" hidden>
+    <button id="schvalit" type="button">Schválit</button>
+    <button id="zamitnout" type="button">Zamítnout</button>
+  </div>
+  <p id="hlaska">Načítám…</p>
+  <p class="odkaz"><a href="/sprava.html">Všechny žádosti a účty</a></p>
+</main>
+<script>
+  // Stranka z odkazu v e-mailu spravci. Samotne otevreni nic nerozhodne (postovni servery odkazy
+  // otviraji samy); zadost schvali nebo zamitne az tlacitko.
+  const klic = new URLSearchParams(location.search).get('t') || '';
+  const hlaska = document.getElementById('hlaska');
+  const tlacitka = document.getElementById('tlacitka');
+  const rekni = (text, jeChyba) => {
+    hlaska.className = jeChyba ? 'chyba' : '';
+    hlaska.textContent = text;
+  };
+  const stavy = {
+    schvalena: 'Žádost je schválená, účet existuje.',
+    zamitnuta: 'Žádost je zamítnutá.',
+  };
+
+  async function rozhodni(akce) {
+    for (const t of tlacitka.querySelectorAll('button')) t.disabled = true;
+    rekni('Odesílám…', false);
+    let odpoved;
+    let telo = {};
+    try {
+      odpoved = await fetch('/api/zadost', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ t: klic, akce }),
+      });
+      telo = await odpoved.json().catch(() => ({}));
+    } catch {
+      rekni('Server stránky neodpovídá. Zkus to za chvíli.', true);
+      for (const t of tlacitka.querySelectorAll('button')) t.disabled = false;
+      return;
+    }
+    if (odpoved.ok && telo.ok) {
+      tlacitka.hidden = true;
+      rekni(telo.state === 'schvalena'
+        ? `Schváleno. Účet ${telo.user} je založený a žadateli jde e-mail.`
+        : 'Žádost je zamítnutá.', false);
+      return;
+    }
+    if (telo.error === 'rozhodnuto') {
+      tlacitka.hidden = true;
+      rekni(stavy[telo.state] || 'O žádosti už je rozhodnuto.', false);
+      return;
+    }
+    const zpravy = {
+      obsazeno: telo.what === 'email'
+        ? 'Účet s tímto e-mailem mezitím vznikl jinak. Žádost zamítni.'
+        : 'Účet s tímto jménem mezitím vznikl jinak. Žádost zamítni.',
+      neni: 'Žádost už neexistuje.',
+      server: 'Server teď žádost nezpracoval. Zkus to za chvíli.',
+    };
+    rekni(zpravy[telo.error] || `Nepovedlo se (${odpoved.status}).`, true);
+    for (const t of tlacitka.querySelectorAll('button')) t.disabled = false;
+  }
+
+  async function start() {
+    if (!/^[0-9a-fA-F]{64}$/.test(klic)) {
+      rekni('Odkaz není úplný. Otevři ho z e-mailu znovu, nebo použij stránku správy.', true);
+      return;
+    }
+    let odpoved;
+    let telo = {};
+    try {
+      odpoved = await fetch('/api/zadost?t=' + klic, { cache: 'no-store' });
+      telo = await odpoved.json().catch(() => ({}));
+    } catch {
+      rekni('Server stránky neodpovídá. Zkus stránku načíst znovu.', true);
+      return;
+    }
+    if (!odpoved.ok) {
+      rekni(odpoved.status === 404 ? 'Žádost k tomuto odkazu už neexistuje.' : `Nepovedlo se (${odpoved.status}).`, true);
+      return;
+    }
+    document.getElementById('jmeno').textContent = telo.user;
+    document.getElementById('email').textContent = telo.email;
+    document.getElementById('adresa').textContent = telo.ip;
+    document.getElementById('podano').textContent = telo.created;
+    document.getElementById('udaje').hidden = false;
+    if (telo.state === 'ceka') {
+      tlacitka.hidden = false;
+      rekni('', false);
+    } else {
+      rekni(stavy[telo.state] || 'O žádosti už je rozhodnuto.', false);
+    }
+  }
+  document.getElementById('schvalit').addEventListener('click', () => rozhodni('schvalit'));
+  document.getElementById('zamitnout').addEventListener('click', () => rozhodni('zamitnout'));
+  start();
+</script>
+</html>
