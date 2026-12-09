@@ -235,8 +235,14 @@ fn main() -> Result<()> {
     t.check(lobby != "0" && !lobby.is_empty(), "pozvani zalozilo lobby A");
     t.check(field(&st, "LS", 3).as_deref() == Some("1"), "A lobby vede");
     t.check(
-        st.iter().any(|l| l.starts_with(&format!("LO;{};{hero_b};", b.account)) && l.ends_with(";1")),
+        st.iter().any(|l| l.starts_with(&format!("LO;{};{hero_b};", b.account)) && l.ends_with(";1;0")),
         "A vidi B online s hrdinou a znackou pozvan",
+    );
+    // Pratele (changelog 47): posledni pole radku LO.
+    let st = menu(&mut a, &format!("F;{}", b.account))?;
+    t.check(
+        st.iter().any(|l| l.starts_with(&format!("LO;{};", b.account)) && l.ends_with(";1;1")),
+        "A pridal B do pratel",
     );
     let st = menu(&mut b, "S")?;
     t.check(field(&st, "LI", 1).as_deref() == Some(lobby.as_str()), "B ma pozvanku");
@@ -271,6 +277,30 @@ fn main() -> Result<()> {
     t.check(lc.iter().any(|l| l.starts_with("S;")), "C dostava stav hry od sveho hradu");
     t.check(!sees(&lc, &a.hero) && !sees(&lc, &b.hero), "C nevidi A ani B");
     game(&mut b, 0.5);
+
+    // ---- ze hry: okno Hraci (seznam online a pratele), odebrani pritele -----------------------
+    say(&mut a, "S")?;
+    let (la, _) = game(&mut a, 3.0);
+    t.check(
+        la.iter().any(|l| l.starts_with("LBB;")) && la.iter().any(|l| l == "LBE"),
+        "A ve hre dostal seznamy okna Hraci",
+    );
+    t.check(
+        la.iter().any(|l| l.starts_with(&format!("LBO;{};", b.account)) && l.ends_with(";1"))
+            && la.iter().any(|l| l.starts_with(&format!("LBO;{};", c.account)) && l.ends_with(";0")),
+        "A ve hre vidi B (pritel) a C online",
+    );
+    t.check(
+        la.iter().filter(|l| l.starts_with("LBF;")).count() == 1
+            && la.iter().any(|l| l.starts_with(&format!("LBF;{};{};", b.account, b.hero))),
+        "A ve hre vidi B v seznamu pratel",
+    );
+    say(&mut a, &format!("U;{}", b.account))?;
+    let (la, _) = game(&mut a, 3.0);
+    t.check(
+        la.iter().any(|l| l == "LBE") && !la.iter().any(|l| l.starts_with("LBF;")),
+        "A ve hre odebral B z pratel",
+    );
 
     // ---- ze hry: zadost o vstup, prijeti, pozvanka, odchod do menu --------------------------
     say(&mut c, &format!("J;{lobby}"))?;

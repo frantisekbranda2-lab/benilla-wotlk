@@ -3872,6 +3872,7 @@
 /hd/interface/addons/herodefense/skin/glow.tga
 /hd/interface/addons/herodefense/skin/ring.tga
 /hd/interface/addons/herodefense/skin/shadow.tga
+/hd/interface/addons/herodefense/social.lua
 /hd/interface/addons/herodefense/sounds.lua
 /hd/interface/addons/herodefense/spellbook.lua
 /hd/interface/addons/herodefense/talents.lua
