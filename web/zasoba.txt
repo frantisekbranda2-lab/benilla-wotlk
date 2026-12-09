@@ -3831,6 +3831,7 @@
 /hd/glue/herodefenseglue/hdcommon.lua
 /hd/glue/herodefenseglue/hdcontrols.lua
 /hd/glue/herodefenseglue/hdcreate.lua
+/hd/glue/herodefenseglue/hdfeedback.lua
 /hd/glue/herodefenseglue/hdlobby.lua
 /hd/glue/herodefenseglue/hdlogin.lua
 /hd/glue/herodefenseglue/hdoptions.lua
@@ -3844,6 +3845,7 @@
 /hd/interface/addons/herodefense/chat.lua
 /hd/interface/addons/herodefense/compare.lua
 /hd/interface/addons/herodefense/dev.lua
+/hd/interface/addons/herodefense/feedback.lua
 /hd/interface/addons/herodefense/frames.lua
 /hd/interface/addons/herodefense/herodefense.lua
 /hd/interface/addons/herodefense/herodefense.toc

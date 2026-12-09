@@ -13,6 +13,10 @@
 //! `-- wiki <soubor>` stahne encyklopedii (changelog 50) z menu i ze hry, zapise ji do souboru
 //! a zkontroluje jeji tvar (staci HD_PROBE_A).
 //!
+//! `-- feedback` posle feedback (changelog 58) z menu i ze hry po kusech jako okno Feedback
+//! a zkontroluje odpovedi serveru vcetne odmitnuti (staci HD_PROBE_A). Ulozi dva feedbacky
+//! a server jich uctu dovoli deset za hodinu: nejvys pet behu za hodinu.
+//!
 //! Druhy tvar vypise prikaz SQL, ktery ucet zalozi v databazi `acore_auth` (pro zkusebni ucty
 //! na mistnim serveru). Ucet bez postavy si sonda postavu zalozi sama.
 
@@ -320,6 +324,96 @@ fn main() -> Result<()> {
             bail!("sonda wiki: {} kontrol neproslo", t.bad);
         }
         println!("sonda wiki: vse v poradku");
+        return Ok(());
+    }
+
+    // `feedback`: feedback z beta testovani (changelog 58, protokol v `hd_feedback.h` modulu
+    // serveru). Posila ho po kusech jako okno Feedback: `B;druh`, `T;text`, `N` (konec radku)
+    // a `E`; odpoved (`FB;OK` nebo `FB;X;duvod`) prijde jen na `E`. Co server ulozil, je
+    // v tabulce `hd_feedback` databaze postav a na strance spravy.
+    if args.get(1).map(String::as_str) == Some("feedback") {
+        // Server dovoli uctu jeden feedback za tuto dobu.
+        const GAP: Duration = Duration::from_secs(31);
+        let mut a = connect(&spec("HD_PROBE_A")?, "Sondaa", 1, 1)?;
+        let mut t = Tally { bad: 0 };
+        // Cely feedback z menu; vraci radky odpovedi (v menu chodi i jine, treba konec LE).
+        let menu_send = |bot: &mut Bot, kind: u8, lines: &[&str]| -> Result<Vec<String>> {
+            let mut commands = vec![format!("B;{kind}")];
+            for (i, line) in lines.iter().enumerate() {
+                if i > 0 {
+                    commands.push("N".to_string());
+                }
+                commands.push(format!("T;{line}"));
+            }
+            commands.push("E".to_string());
+            let mut answers = Vec::new();
+            for command in commands {
+                bot.session.hd_lobby(&format!("FB;{command}"))?;
+                answers.extend(bot.session.take_glue_events().into_iter().filter_map(|e| match e {
+                    SessionEvent::HdData(line) if line.starts_with("FB;") => Some(line),
+                    _ => None,
+                }));
+            }
+            Ok(answers)
+        };
+        let only = |answers: &[String], start: &str| answers.len() == 1 && answers[0].starts_with(start);
+
+        // ---- menu ---------------------------------------------------------------------------
+        a.session.hd_lobby("FB;E")?;
+        let orphan: Vec<String> = a
+            .session
+            .take_glue_events()
+            .into_iter()
+            .filter_map(|e| match e {
+                SessionEvent::HdData(line) if line.starts_with("FB;") => Some(line),
+                _ => None,
+            })
+            .collect();
+        t.check(only(&orphan, "FB;X;"), "menu: konec bez zacatku server odmitne");
+        let short = menu_send(&mut a, 4, &["kratke"])?;
+        t.check(only(&short, "FB;X;Napis"), "menu: kratky text server odmitne");
+        // 25 radku po 180 bajtech je vic, nez server prijme (4000 bajtu).
+        let piece = "x".repeat(180);
+        let too_long = menu_send(&mut a, 1, &[piece.as_str(); 25])?;
+        t.check(only(&too_long, "FB;X;Feedback je moc dlouhy"), "menu: moc dlouhy text server odmitne");
+
+        let lines = [
+            "Sonda z menu: žluťoučký kůň úpěl ďábelské ódy; středník, 'apostrof' a \\ zpětné lomítko.",
+            "Druhý řádek s řídicím znakem \u{1} uprostřed.",
+        ];
+        let mut stored = menu_send(&mut a, 2, &lines)?;
+        if only(&stored, "FB;X;Dalsi") {
+            println!("sonda feedback: ucet poslal feedback pred chvili, cekam {} s", GAP.as_secs());
+            std::thread::sleep(GAP);
+            stored = menu_send(&mut a, 2, &lines)?;
+        }
+        t.check(only(&stored, "FB;OK"), &format!("menu: feedback o dvou radcich ulozen ({stored:?})"));
+        let again = menu_send(&mut a, 2, &lines)?;
+        t.check(only(&again, "FB;X;Dalsi"), "menu: druhy feedback do pul minuty server odmitne");
+        let state = menu(&mut a, "S")?;
+        t.check(field(&state, "LS", 1).is_some(), "lobby po feedbacku odpovida dal");
+
+        // ---- hra ----------------------------------------------------------------------------
+        t.check(enter(&mut a)? == HD_INSTANCE_MAP, "A je ve hre");
+        game(&mut a, 3.0);
+        let game_send = |bot: &mut Bot, kind: u8, text: &str| -> Result<Vec<String>> {
+            for command in [format!("B;{kind}"), format!("T;{text}"), "E".to_string()] {
+                bot.session
+                    .send_addon_message(CHAT_TYPE_PARTY, None, &format!("HD\tFB;{command}"))?;
+            }
+            let (lines, _) = game(bot, 3.0);
+            Ok(lines.into_iter().filter(|l| l.starts_with("FB;")).collect())
+        };
+        let early = game_send(&mut a, 1, "Sonda ze hry: tohle je moc brzy po feedbacku z menu.")?;
+        t.check(only(&early, "FB;X;Dalsi"), "hra: limit je spolecny pro menu i hru");
+        std::thread::sleep(GAP);
+        let in_game = game_send(&mut a, 3, "Sonda ze hry: feedback od hrdiny ve světě mimo hru.")?;
+        t.check(only(&in_game, "FB;OK"), &format!("hra: feedback ulozen ({in_game:?})"));
+
+        if t.bad > 0 {
+            bail!("sonda feedback: {} kontrol neproslo", t.bad);
+        }
+        println!("sonda feedback: vse v poradku (v tabulce hd_feedback pribyly feedbacky uctu {})", a.account);
         return Ok(());
     }
 

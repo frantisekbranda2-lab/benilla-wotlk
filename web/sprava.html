@@ -30,6 +30,18 @@
   .stav.zamitnuta, .stav.blok { color: #e8b0a0; background: #45201a; }
   .stav.online { color: #b8d8a0; background: #23351a; }
   .stav.gm { color: #c8d8f0; background: #1f2c45; }
+  .stav.novy { color: #1a1206; background: #c8a24a; }
+  .stav.precteny { color: #d8c89a; background: #3a3018; }
+  .stav.backlog { color: #c8d8f0; background: #1f2c45; }
+  .stav.vyrizeno { color: #b8d8a0; background: #23351a; }
+  .stav.zamitnuto { color: #e8b0a0; background: #45201a; }
+  tr.novy td { background: #1d1708; }
+  #feedback td { vertical-align: top; }
+  #feedback td.text { min-width: 280px; max-width: 560px; white-space: pre-wrap; overflow-wrap: anywhere; color: #f4e9c8; }
+  #feedback td.kdo, #feedback td.odkud { max-width: 200px; white-space: normal; }
+  #feedback td.kdo small, #feedback td.odkud small { display: block; font-size: 12px; color: #8a7a52; }
+  #feedback td.vyrizeni select, #feedback td.vyrizeni input { display: block; width: 250px; margin-bottom: 5px; }
+  #feedback td.vyrizeni .poznamka { display: block; margin: 0 0 5px; }
   button, input, select { font: inherit; }
   button { padding: 3px 10px; color: #1a1206; background: #c8a24a; border: 0; border-radius: 3px; cursor: pointer; }
   button:hover { background: #dcb65c; }
@@ -94,6 +106,30 @@
     <thead><tr><th>Stav</th><th>Jméno účtu</th><th>E-mail</th><th>Adresa</th><th>Podáno</th><th>Rozhodnuto</th><th></th></tr></thead>
     <tbody></tbody>
   </table></div>
+
+  <h2>Feedback <small id="feedback-pocet"></small></h2>
+  <p class="poznamka" id="feedback-neni" hidden>Herní server feedback ještě neukládá (v databázi chybí tabulka
+    hd_feedback). Začne po aktualizaci herního serveru.</p>
+  <div id="feedback-obsah">
+    <p class="poznamka">Co hráči poslali tlačítkem Feedback ve hře nebo v menu. Stav a poznámku (třeba číslo bodu
+      v backlogu) uloží tlačítko Uložit; Kopírovat dá text i s údaji do schránky pro vložení do backlogu.</p>
+    <div class="radek">
+      <label for="feedback-stav">Ukázat</label>
+      <select id="feedback-stav">
+        <option value="otevrene">nové a rozpracované</option>
+        <option value="novy">jen nové</option>
+        <option value="precteny">přečtené</option>
+        <option value="backlog">v backlogu</option>
+        <option value="vyrizeno">vyřízené</option>
+        <option value="zamitnuto">zamítnuté</option>
+        <option value="vse">všechno</option>
+      </select>
+    </div>
+    <div class="tabulka"><table id="feedback">
+      <thead><tr><th>Stav</th><th>Kdy</th><th>Kdo</th><th>Druh a místo</th><th>Text</th><th>Vyřízení</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </div>
 
   <h2>Účty <small id="ucty-pocet"></small></h2>
   <p class="poznamka">Čas na serveru je čas přihlášení do hry (lobby i hra), čas ve hře jen rozehrané hry.
@@ -200,6 +236,7 @@
     neni: 'Žádost už neexistuje.',
     spravce: 'Účet správce se odsud zablokovat nedá.',
     vzor: 'Tohle není adresa (IP), síť, e-mail ani doména.',
+    feedback_neni: 'Tenhle feedback už neexistuje.',
     server: 'Server teď dotaz nezpracoval. Zkus to za chvíli.',
   };
 
@@ -282,6 +319,8 @@
     if (!zadosti.rows.length) prazdny(zadosti, 7, data.zadosti.length ? 'Filtru nic neodpovídá.' : 'Žádné žádosti.');
     $('zadosti-pocet').textContent = cekajicich ? `čeká ${cekajicich}` : 'žádná nečeká';
 
+    vykresliFeedback(hledane);
+
     // Ucty.
     const ucty = $('ucty').tBodies[0];
     ucty.replaceChildren();
@@ -334,6 +373,101 @@
       filtry.append(radek);
     }
     if (!data.filtry.length) prazdny(filtry, 5, 'Nic se neodmítá.');
+  }
+
+  // Feedback hracu z beta testovani. `data.feedback` je null, dokud herni server tabulku nema.
+  const feedbackStavy = { novy: 'nový', precteny: 'přečtený', backlog: 'v backlogu', vyrizeno: 'vyřízený', zamitnuto: 'zamítnutý' };
+  const feedbackDruhy = { chyba: 'chyba', napad: 'nápad', balanc: 'balanc', jine: 'jiné' };
+  const feedbackTridy = { 1: 'Melee', 3: 'Ranged', 7: 'Support', 8: 'Spell', 9: 'Summon' };
+
+  function feedbackOdkud(f) {
+    if (f.place === 'hra') return `hra, vlna ${f.wave}`;
+    if (f.place === 'lobby') return 've světě mimo hru';
+    if (f.place === 'menu') return 'hlavní menu';
+    return f.place || '–';
+  }
+
+  function feedbackKdo(f) {
+    const trida = feedbackTridy[f.class];
+    return f.hero ? `${f.hero}${trida ? ', ' + trida : ''}${f.level ? ', úroveň ' + f.level : ''}` : '';
+  }
+
+  // Text pro vlozeni do backlogu: jeden radek s udaji a pod nim text hrace.
+  function feedbackDoSchranky(f) {
+    const kdo = feedbackKdo(f);
+    // Verze klienta uz slovem "klient" zacina (tak ji klient hlasi serveru).
+    const udaje = [`účet ${f.user}`, kdo && `hrdina ${kdo}`, feedbackOdkud(f), f.client].filter(Boolean).join('; ');
+    return `Feedback ${f.id} (${feedbackDruhy[f.kind] || f.kind}, ${f.created}; ${udaje}):\n${f.text}`;
+  }
+
+  function vykresliFeedback(hledane) {
+    const zapnuty = Array.isArray(data.feedback);
+    $('feedback-neni').hidden = zapnuty;
+    $('feedback-obsah').hidden = !zapnuty;
+    if (!zapnuty) {
+      $('feedback-pocet').textContent = '';
+      return;
+    }
+    const telo = $('feedback').tBodies[0];
+    telo.replaceChildren();
+    const ukazat = $('feedback-stav').value;
+    let novych = 0;
+    for (const f of data.feedback) {
+      if (f.state === 'novy') novych += 1;
+      const otevreny = f.state === 'novy' || f.state === 'precteny' || f.state === 'backlog';
+      if (ukazat === 'otevrene' ? !otevreny : ukazat !== 'vse' && ukazat !== f.state) continue;
+      if (!odpovida(hledane, f.user, f.hero, f.text, f.note)) continue;
+
+      const radek = prvek('tr', null, f.state === 'novy' ? 'novy' : '');
+      const stav = prvek('td');
+      stav.append(prvek('span', feedbackStavy[f.state] || f.state, 'stav ' + f.state));
+      const kdo = prvek('td', f.user, 'kdo');
+      const hrdina = feedbackKdo(f);
+      if (hrdina) kdo.append(prvek('small', hrdina));
+      const odkud = prvek('td', feedbackDruhy[f.kind] || f.kind, 'odkud');
+      odkud.append(prvek('small', feedbackOdkud(f)));
+      if (f.client) odkud.append(prvek('small', f.client));
+
+      const vyrizeni = prvek('td', null, 'vyrizeni');
+      const volba = prvek('select');
+      for (const [klic, nazev] of Object.entries(feedbackStavy)) {
+        const moznost = prvek('option', nazev);
+        moznost.value = klic;
+        volba.append(moznost);
+      }
+      // Novy feedback se po precteni nejspis oznaci jako precteny: nabidne se rovnou.
+      volba.value = f.state === 'novy' ? 'precteny' : f.state;
+      const poznamka = prvek('input');
+      poznamka.maxLength = 200;
+      poznamka.placeholder = 'poznámka, např. backlog 82';
+      poznamka.value = f.note;
+      vyrizeni.append(volba, poznamka);
+      if (f.decided) vyrizeni.append(prvek('span', `${f.decided} (${f.by})`, 'poznamka'));
+
+      const akce = prvek('div');
+      akce.append(
+        tlacitko('Uložit', '', () => posli('feedback', { id: f.id, stav: volba.value, poznamka: poznamka.value.trim() }, `Feedback ${f.id} je uložený.`)),
+        ' ',
+        tlacitko('Kopírovat', 'vedlejsi', async () => {
+          try {
+            await navigator.clipboard.writeText(feedbackDoSchranky(f));
+            rekni(`Feedback ${f.id} je ve schránce.`, false);
+          } catch {
+            rekni('Do schránky se nepodařilo zapsat.', true);
+          }
+        }),
+        ' ',
+        tlacitko('Smazat', 'vedlejsi', async () => {
+          if (!confirm(`Smazat feedback ${f.id} od ${f.user}? Nejde to vrátit.`)) return;
+          await posli('feedback', { id: f.id, akce: 'smazat' }, `Feedback ${f.id} je smazaný.`);
+        }),
+      );
+      vyrizeni.append(akce);
+      radek.append(stav, prvek('td', f.created), kdo, odkud, prvek('td', f.text, 'text'), vyrizeni);
+      telo.append(radek);
+    }
+    if (!telo.rows.length) prazdny(telo, 6, data.feedback.length ? 'Výběru nic neodpovídá.' : 'Zatím žádný feedback.');
+    $('feedback-pocet').textContent = novych ? `nových ${novych}` : 'žádný nový';
   }
 
   function vyplnLimity() {
@@ -441,6 +575,7 @@
   });
 
   $('hledat').addEventListener('input', vykresli);
+  $('feedback-stav').addEventListener('change', vykresli);
   $('obnovit').addEventListener('click', () => nacti(true));
   for (const zahlavi of document.querySelectorAll('#ucty th.radit')) {
     zahlavi.addEventListener('click', () => {

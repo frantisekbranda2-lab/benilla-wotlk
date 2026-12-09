@@ -17,7 +17,12 @@
 //!   chodi zpravy o zadostech (a k nim na adresy `spravci` z nastaveni). Spravce bez e-mailu ho
 //!   stranka necha zadat hned po prihlaseni (`GET /api/ucet`, `POST /api/ucet/email`).
 //!
-//! Databaze je databaze hry: tabulky `hd_web_*` si server zalozi sam v databazi uctu.
+//! - **Feedback**: text, ktery hrac posle z okna Feedback ve hre nebo v menu, uklada hra do
+//!   tabulky `hd_feedback` databaze postav (modul serveru, `hd_feedback.cpp`). Sprava ho ukaze
+//!   a spravce mu nastavi stav a poznamku nebo ho smaze (`POST /api/sprava/feedback`).
+//!
+//! Databaze je databaze hry: tabulky `hd_web_*` si server zalozi sam v databazi uctu. Tabulku
+//! `hd_feedback` zaklada hra; dokud ji herni server nema, sprava feedback neukazuje.
 
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
@@ -54,6 +59,13 @@ const ATTEMPTS: usize = 8;
 const ATTEMPT_WINDOW: Duration = Duration::from_secs(10 * 60);
 const MAX_TRACKED: usize = 4096;
 const MAX_EMAIL: usize = 100;
+/// Stavy feedbacku, ktere spravce nastavuje (sloupec `state` tabulky `hd_feedback`); novy
+/// feedback zapise hra jako `novy`.
+const FEEDBACK_STATES: [&str; 5] = ["novy", "precteny", "backlog", "vyrizeno", "zamitnuto"];
+/// Nejdelsi poznamka spravce k feedbacku ve znacich; i s diakritikou se vejde do [`MAX_BODY`].
+const MAX_NOTE: usize = 200;
+/// Kolik feedbacku nejvys jde do prehledu (nove prvni, pak od nejnovejsiho).
+const FEEDBACK_ROWS: usize = 500;
 
 /// Nastaveni z prikazove radky serveru: soubor `klic = hodnota`.
 pub struct Config {
@@ -289,6 +301,21 @@ fn normal_rule(kind: &str, pattern: &str) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// Stav, ktery smi spravce feedbacku nastavit.
+fn valid_feedback_state(state: &str) -> bool {
+    FEEDBACK_STATES.contains(&state)
+}
+
+/// Poznamka spravce k feedbacku: jeden radek (ridici znaky jsou mezery) bez mezer na okrajich,
+/// nejvys [`MAX_NOTE`] znaku.
+fn feedback_note(note: &str) -> String {
+    let line: String = note
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    line.trim().chars().take(MAX_NOTE).collect()
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -1010,6 +1037,7 @@ impl Ucty {
             )
             .await?;
         let limits = self.limits(&mut conn).await?;
+        let feedback = self.feedback(&mut conn).await?;
         let games: HashMap<u32, GameRow> = self
             .game_stats(&mut conn)
             .await?
@@ -1055,7 +1083,89 @@ impl Ucty {
             "filtry": rules,
             "nastaveni": limits.json(),
             "posta": self.posta.real(),
+            "feedback": feedback,
         }))
+    }
+
+    /// Feedback hracu z tabulky `hd_feedback` databaze postav: nove prvni, pak od nejnovejsiho.
+    /// `None`, kdyz tabulka jeste neni (herni server neni aktualizovany).
+    async fn feedback(&self, conn: &mut Conn) -> Result<Option<Vec<Value>>> {
+        let chars = &self.db_chars;
+        let query = format!(
+            "SELECT `id`, DATE_FORMAT(`created`, '%Y-%m-%d %H:%i'), `account_name`, `hero`, \
+             `hero_class`, `hero_level`, `kind`, `place`, `wave`, `client`, `text`, `state`, \
+             `note`, IFNULL(DATE_FORMAT(`decided`, '%Y-%m-%d %H:%i'), ''), `decided_by` \
+             FROM `{chars}`.`hd_feedback` ORDER BY `state` = 'novy' DESC, `id` DESC \
+             LIMIT {FEEDBACK_ROWS}"
+        );
+        // Radek ma vic sloupcu, nez kolik umi n-tice: cte se po sloupcich.
+        let rows: Vec<mysql_async::Row> = match conn.query(query).await {
+            Ok(rows) => rows,
+            Err(mysql_async::Error::Server(e)) if e.code == 1146 => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let text = |row: &mut mysql_async::Row, column: usize| -> String {
+            row.take(column).unwrap_or_default()
+        };
+        let number = |row: &mut mysql_async::Row, column: usize| -> u32 {
+            row.take(column).unwrap_or_default()
+        };
+        Ok(Some(
+            rows.into_iter()
+                .map(|mut row| {
+                    j!({
+                        "id": number(&mut row, 0), "created": text(&mut row, 1),
+                        "user": text(&mut row, 2), "hero": text(&mut row, 3),
+                        "class": number(&mut row, 4), "level": number(&mut row, 5),
+                        "kind": text(&mut row, 6), "place": text(&mut row, 7),
+                        "wave": number(&mut row, 8), "client": text(&mut row, 9),
+                        "text": text(&mut row, 10), "state": text(&mut row, 11),
+                        "note": text(&mut row, 12), "decided": text(&mut row, 13),
+                        "by": text(&mut row, 14),
+                    })
+                })
+                .collect(),
+        ))
+    }
+
+    /// Zapise stav a poznamku spravce k feedbacku, nebo feedback smaze.
+    async fn change_feedback(&self, value: &Value, admin: &str) -> Result<Option<Refused>> {
+        let Some(id) = value.get("id").and_then(Value::as_u64) else {
+            return Ok(Some((StatusCode::BAD_REQUEST, "format")));
+        };
+        let delete = text(value, "akce") == "smazat";
+        let state = text(value, "stav");
+        if !delete && !valid_feedback_state(state) {
+            return Ok(Some((StatusCode::BAD_REQUEST, "format")));
+        }
+        let chars = &self.db_chars;
+        let mut conn = self.conn().await?;
+        let found: Option<u32> = conn
+            .exec_first(
+                format!("SELECT 1 FROM `{chars}`.`hd_feedback` WHERE `id` = ?"),
+                (id,),
+            )
+            .await?;
+        if found.is_none() {
+            return Ok(Some((StatusCode::NOT_FOUND, "feedback_neni")));
+        }
+        if delete {
+            conn.exec_drop(
+                format!("DELETE FROM `{chars}`.`hd_feedback` WHERE `id` = ?"),
+                (id,),
+            )
+            .await?;
+            return Ok(None);
+        }
+        conn.exec_drop(
+            format!(
+                "UPDATE `{chars}`.`hd_feedback` SET `state` = ?, `note` = ?, `decided` = NOW(), \
+                 `decided_by` = ? WHERE `id` = ?"
+            ),
+            (state, feedback_note(text(value, "poznamka")), admin, id),
+        )
+        .await?;
+        Ok(None)
     }
 
     async fn set_ban(&self, id: u32, action: &str, admin: &str, reason: &str) -> Result<Option<Refused>> {
@@ -1255,6 +1365,27 @@ async fn admin_limits(State(ucty): State<Arc<Ucty>>, headers: HeaderMap, body: B
     done("zmena limitu", &admin, result)
 }
 
+/// `POST /api/sprava/feedback`: `{"id","stav","poznamka"}` zapise stav (jeden z
+/// [`FEEDBACK_STATES`]) a poznamku spravce, `{"id","akce":"smazat"}` feedback smaze.
+async fn admin_feedback(
+    State(ucty): State<Arc<Ucty>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let (admin, value) = match admin_post(&ucty, &headers, &body).await {
+        Ok(pair) => pair,
+        Err(response) => return response,
+    };
+    let id = value.get("id").and_then(Value::as_u64).unwrap_or(0);
+    let what = if text(&value, "akce") == "smazat" {
+        format!("feedback {id} smazan")
+    } else {
+        format!("feedback {id}: {}", text(&value, "stav"))
+    };
+    let result = ucty.change_feedback(&value, &admin).await;
+    done(&what, &admin, result)
+}
+
 /// `GET /api/ucet`: ucet sezeni. `email_chybi` rika strance, ze spravce musi zadat e-mail.
 async fn account_info(State(ucty): State<Arc<Ucty>>, headers: HeaderMap) -> Response {
     let Some((_, user)) = ucty.auth.session_user(&headers) else {
@@ -1311,6 +1442,7 @@ pub fn router(ucty: Arc<Ucty>) -> Router {
         .route("/api/sprava/ucet", post(admin_account))
         .route("/api/sprava/filtr", post(admin_rule))
         .route("/api/sprava/nastaveni", post(admin_limits))
+        .route("/api/sprava/feedback", post(admin_feedback))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(ucty)
 }
@@ -1389,6 +1521,24 @@ mod tests {
         assert_eq!(token_hash(&"zz".repeat(32)), None);
         assert_eq!(query_token(Some("x=1&t=abc")), Some("abc"));
         assert_eq!(query_token(None), None);
+    }
+
+    #[test]
+    fn feedback_takes_only_known_states_and_a_short_clean_note() {
+        for state in FEEDBACK_STATES {
+            assert!(valid_feedback_state(state), "{state}");
+        }
+        for bad in ["", "Novy", "smazat", "novy "] {
+            assert!(!valid_feedback_state(bad), "{bad}");
+        }
+        assert_eq!(feedback_note("  backlog 82\r\n"), "backlog 82");
+        assert_eq!(feedback_note("dva\nradky"), "dva radky");
+        let long = "ř".repeat(MAX_NOTE + 50);
+        let note = feedback_note(&long);
+        assert_eq!(note.chars().count(), MAX_NOTE);
+        // Nejdelsi poznamka i s obalem JSON se vejde do nejvetsiho tela dotazu.
+        let body = j!({ "id": 4_000_000_000_u32, "stav": "zamitnuto", "poznamka": note });
+        assert!(body.to_string().len() <= MAX_BODY);
     }
 
     #[test]
