@@ -177,6 +177,18 @@ pub(crate) fn plugin(app: &mut App) {
         (forget_rebuilt, swap_models, hide_original, keep_bound, wow_lit_materials).chain(),
     );
     app.net_handler(benilla_protocol::SessionEventKind::HdData, on_hd_data);
+    app.add_systems(Startup, mark_auto_login);
+}
+
+/// Klient se prihlasuje sam (jmeno a heslo dala stranka nebo prostredi, [`crate::run_mode::env_login`]):
+/// CVar `hdAutoLogin` je po dobu behu 1 a menu (HeroDefenseGlue, HdLogin.lua) zakryje prihlasovaci
+/// obrazovku oponou, dokud se neukaze vyber hrdiny. Do souboru se neuklada.
+fn mark_auto_login(cvars: Option<ResMut<crate::cvars::Cvars>>) {
+    if let Some(mut cvars) = cvars {
+        if crate::run_mode::env_login() {
+            cvars.own_for_session("hdAutoLogin", Some("1"));
+        }
+    }
 }
 
 /// Radek dat Hero Defense ze serveru (`SMSG_DBLOOKUP`: statistiky hrdinu, zebricek) jako Lua

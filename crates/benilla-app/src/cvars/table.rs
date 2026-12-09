@@ -1225,6 +1225,11 @@ pub(crate) const REGISTERED: &[Registered] = &[
     // Hero Defense: "Zapamatuj si heslo" na prihlasovaci obrazovce (glue HdLogin.lua). Heslo je
     // v Config.wtf citelne.
     ours(
+        "hdAutoLogin",
+        "0",
+        "Hero Defense: 1 for the session when the run logs in by itself (the page's form gave the account); the menu covers the login screen",
+    ),
+    ours(
         "hdSavePassword",
         "0",
         "Hero Defense: the login screen's remember-password box; 3.3.5a has none",

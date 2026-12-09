@@ -108,6 +108,62 @@ struct Cli {
     /// (`sprava.html`). Jen s `--auth`. Nesmi byt v gitu.
     #[arg(long, requires = "auth")]
     ucty: Option<PathBuf>,
+    /// Jmeno, pod kterym stranka smi odpovidat (lze opakovat), napr. domena a jeji `www`. Dotaz na
+    /// jine jmeno (stara domena, hola adresa serveru) server odmitne; tento pocitac (`127.0.0.1`,
+    /// `localhost`) projde vzdy. Bez prepinace odpovida na kazde jmeno.
+    #[arg(long = "host")]
+    hosts: Vec<String>,
+}
+
+/// Jmeno z dotazu (hlavicka `Host`, u HTTP/2 adresa dotazu) bez portu, malymi pismeny.
+fn asked_host(req: &axum::extract::Request) -> Option<String> {
+    let raw = req
+        .headers()
+        .get(axum::http::header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .or_else(|| req.uri().authority().map(|a| a.as_str()))?;
+    let name = match raw.strip_prefix('[') {
+        // `[::1]:443`
+        Some(v6) => v6.split(']').next().unwrap_or(v6),
+        None => raw.rsplit_once(':').map_or(raw, |(name, port)| {
+            if port.bytes().all(|b| b.is_ascii_digit()) {
+                name
+            } else {
+                raw
+            }
+        }),
+    };
+    Some(name.trim_end_matches('.').to_ascii_lowercase())
+}
+
+/// Smi stranka odpovedet pod jmenem `host`? Prazdny seznam povoluje vse.
+fn host_allowed(hosts: &[String], host: Option<&str>) -> bool {
+    if hosts.is_empty() {
+        return true;
+    }
+    match host {
+        Some("127.0.0.1" | "localhost" | "::1") => true,
+        Some(h) => hosts.iter().any(|allowed| allowed == h),
+        None => false,
+    }
+}
+
+/// Pojistka `--host`: dotaz na jine jmeno konci 421 jeste pred branou a strankou.
+async fn only_hosts(
+    axum::extract::State(hosts): axum::extract::State<Arc<Vec<String>>>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if host_allowed(&hosts, asked_host(&req).as_deref()) {
+        next.run(req).await
+    } else {
+        (
+            axum::http::StatusCode::MISDIRECTED_REQUEST,
+            "Tato adresa uz neplati.\n",
+        )
+            .into_response()
+    }
 }
 
 /// Cas pro vypis na konzoli (`4.12. 14:05:09`; mistni, a kdyz ho system neda, svetovy).
@@ -331,6 +387,16 @@ async fn main() -> Result<()> {
         &cli.www,
         cli.state.as_deref(),
     ));
+    let hosts: Arc<Vec<String>> = Arc::new(
+        cli.hosts
+            .iter()
+            .map(|h| h.trim().trim_end_matches('.').to_ascii_lowercase())
+            .filter(|h| !h.is_empty())
+            .collect(),
+    );
+    if !hosts.is_empty() {
+        eprintln!("  jmena stranky: jen {} (--host)", hosts.join(", "));
+    }
     let app = data::router(Arc::clone(&data))
         .merge(loose::router(roots))
         // Jen nad soubory: co si klient vyzada zvlast, to mu v zasobe chybelo.
@@ -352,6 +418,7 @@ async fn main() -> Result<()> {
         .merge(static_site::router(&cli.www))
         // Brana je pred vsim vcetne stranky: kontrola puvodu dotazu a (s `--auth`) sezeni.
         .layer(axum::middleware::from_fn_with_state(auth, auth::gate))
+        .layer(axum::middleware::from_fn_with_state(hosts, only_hosts))
         .layer(fixed_header("x-content-type-options", "nosniff"))
         .layer(fixed_header("referrer-policy", "no-referrer"))
         .layer(fixed_header("x-frame-options", "DENY"));
@@ -463,6 +530,25 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_host_list_lets_only_its_names_and_this_computer_through() {
+        let hosts = vec!["hra.example".to_string(), "www.hra.example".to_string()];
+        let ask = |host: &str| {
+            let req = axum::extract::Request::builder()
+                .uri("/")
+                .header("host", host)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            host_allowed(&hosts, asked_host(&req).as_deref())
+        };
+        assert!(ask("hra.example") && ask("WWW.Hra.Example:443") && ask("hra.example."));
+        assert!(ask("127.0.0.1:8443") && ask("localhost") && ask("[::1]:443"));
+        assert!(!ask("stara.example") && !ask("203.0.113.7") && !ask("hra.example.evil.test"));
+        // Bez seznamu odpovida na kazde jmeno; dotaz bez jmena seznamem neprojde.
+        assert!(host_allowed(&[], Some("cokoli.example")) && host_allowed(&[], None));
+        assert!(!host_allowed(&hosts, None));
+    }
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
