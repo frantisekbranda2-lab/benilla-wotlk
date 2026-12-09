@@ -626,6 +626,9 @@ pub(crate) enum CharRequest {
     /// A paid character service (rename, customize, race or faction change, declension): the
     /// request, whose answer the park reads and hands on.
     Service { opcode: u16, body: Vec<u8> },
+    /// Hero Defense: prikaz lobby z menu (`HeroDefense_LobbySend`), na ktery server odpovi stavem
+    /// lobby.
+    HdLobby(String),
     /// A barrier: answered once every request before it is on the wire.
     Flush(crossbeam_channel::Sender<()>),
 }

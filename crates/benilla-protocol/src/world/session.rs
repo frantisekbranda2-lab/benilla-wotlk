@@ -375,6 +375,31 @@ impl WorldSession {
         }
     }
 
+    /// Hero Defense: prikaz lobby z menu (`CMSG_DBLOOKUP`, text `LB;...`). Server na kazdy odpovi
+    /// celym stavem lobby v radcich `SMSG_DBLOOKUP` zakoncenych radkem `LE`; radky si necha
+    /// [`Self::take_glue_events`]. Zaparkovane spojeni samo necte, proto se ceka na konec odpovedi.
+    ///
+    /// Blokujici dvojce pro nastroje a sondy: [`Self::hd_lobby`].
+    pub async fn hd_lobby_async(&mut self, text: &str) -> Result<()> {
+        let mut body = Vec::with_capacity(text.len() + 1);
+        body.extend_from_slice(text.as_bytes());
+        body.push(0);
+        self.send(opcode::CMSG_DBLOOKUP, &body)?;
+        loop {
+            if let Some(ServerPacket::HdData(line)) = self.recv_parsed().await? {
+                if line == "LE" {
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    /// [`Self::hd_lobby_async`], blokujici.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn hd_lobby(&mut self, text: &str) -> Result<()> {
+        futures_lite::future::block_on(self.hd_lobby_async(text))
+    }
+
     /// A paid character service at character select: the request, then its answer read off the
     /// link and kept for [`Self::take_glue_events`], as a create waits for its result. A
     /// declension waits for nothing: AzerothCore drops it unanswered while declined names are off,

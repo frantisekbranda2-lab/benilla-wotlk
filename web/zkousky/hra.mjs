@@ -85,7 +85,7 @@ const VYSKA = 915;
 // Menu Hero Defense (glue/HeroDefenseGlue v modulu serveru) v okne 1917x915. Kdyz se menu zmeni,
 // precist nove souradnice ze snimku <jmeno>-24.png (levy horni roh je 0,0).
 const MENU = {
-  hrdinove: [335, 165],
+  hrdinove: [335, 218],
   novyHrdina: [335, 657],
   poleJmena: [396, 718],
   vytvorit: [1568, 435],

@@ -3830,6 +3830,7 @@
 /hd/assets/ui/loading.png
 /hd/glue/herodefenseglue/hdcommon.lua
 /hd/glue/herodefenseglue/hdcreate.lua
+/hd/glue/herodefenseglue/hdlobby.lua
 /hd/glue/herodefenseglue/hdlogin.lua
 /hd/glue/herodefenseglue/hdselect.lua
 /hd/glue/herodefenseglue/herodefenseglue.toc
@@ -3848,6 +3849,7 @@
 /hd/interface/addons/herodefense/layout.lua
 /hd/interface/addons/herodefense/links.lua
 /hd/interface/addons/herodefense/lobby.lua
+/hd/interface/addons/herodefense/lobbyask.lua
 /hd/interface/addons/herodefense/login/bg11.tga
 /hd/interface/addons/herodefense/login/bg12.tga
 /hd/interface/addons/herodefense/login/bg13.tga

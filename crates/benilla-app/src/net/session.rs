@@ -340,6 +340,8 @@ fn on_worldport(
         needs_ack,
     } = ev
     {
+        // Hero Defense: mapa instance hry je pro data klienta Kalimdor.
+        let map_id = crate::hero_defense::data_map(map_id);
         // Every streamed roster member is about to be purged; the reference deactivates each.
         crate::ui_party::net::roster_deactivated(&mut group, &b.index, &b.stores, &b.auras, &b.net);
         // A new map's load closes the barber shop (`0x403ba2`), then its object manager teardown
@@ -372,6 +374,7 @@ fn on_transfer(In(ev): In<SessionEvent>, mut e: Edges) {
             transport_entry,
             transport_map,
         } => {
+            let map_id = crate::hero_defense::data_map(map_id);
             let info = transfer_pending(map_id, transport_entry, transport_map, &mut e.transfer);
             e.transfers_pending
                 .write(crate::net::TransferPendingMessage(info));

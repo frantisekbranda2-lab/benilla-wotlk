@@ -985,6 +985,10 @@ async fn world(
                             session.realm_split_async(state).await?;
                             Parked::StayPut
                         }
+                        Ok(ParkRequest::Char(CharRequest::HdLobby(text))) => {
+                            session.hd_lobby_async(&text).await?;
+                            Parked::StayPut
+                        }
                         Ok(ParkRequest::Char(CharRequest::AccountData(wire))) => {
                             match wire {
                                 crate::account_data::Wire::Request { slot } => {

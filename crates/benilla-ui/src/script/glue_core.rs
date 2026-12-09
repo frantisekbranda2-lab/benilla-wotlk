@@ -139,6 +139,8 @@ pub enum GlueRequest {
     Screenshot,
     /// `ReadyForAccountDataTimes()` (`0x4de390`): a bare `CMSG_READY_FOR_ACCOUNT_DATA_TIMES`.
     ReadyForAccountDataTimes,
+    /// Hero Defense: `HeroDefense_LobbySend(text)`, prikaz lobby z menu na server.
+    HdLobby(String),
     /// `CMSG_REALM_SPLIT` with this state: `0xFFFFFFFF` asks (`RequestRealmSplitInfo`,
     /// `0x4de2e0`), 0 to 2 answers (`SetRealmSplitState`, `0x4de250`).
     RealmSplit(u32),

@@ -1,0 +1,309 @@
+//! Hero Defense: sonda lobby a instanci her bez grafiky (changelog 45).
+//!
+//! Tri ucty se prihlasi k mistnimu serveru a projdou lobby v menu i ve hre: pozvanka, zadost
+//! o vstup, vstup dvou clenu jednoho lobby do stejne instance, treti hrac ve vlastni instanci,
+//! pozvanka a zadost vyrizena ze hry, odchod z lobby ze hry do menu.
+//!
+//! ```text
+//! HD_PROBE_A=ucet:heslo HD_PROBE_B=ucet:heslo HD_PROBE_C=ucet:heslo \
+//!     cargo run -p benilla-protocol --example hd_lobby_probe
+//! cargo run -p benilla-protocol --example hd_lobby_probe -- sql <ucet> <heslo>
+//! ```
+//!
+//! Druhy tvar vypise prikaz SQL, ktery ucet zalozi v databazi `acore_auth` (pro zkusebni ucty
+//! na mistnim serveru). Ucet bez postavy si sonda postavu zalozi sama.
+
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, Context, Result};
+use benilla_protocol::messages::CharCreateReq;
+use benilla_protocol::{ServerPacket, SessionEvent, WorldSession, WORLD_PORT};
+use benilla_srp::NormalizedString;
+
+const HD_INSTANCE_MAP: u32 = 900;
+const CHAT_TYPE_PARTY: u32 = 0x02;
+
+struct Bot {
+    account: String,
+    hero: String,
+    guid: u64,
+    session: WorldSession,
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02X}")).collect()
+}
+
+fn connect(spec: &str, hero: &str, race: u8, class: u8) -> Result<Bot> {
+    let (user, pass) = spec.split_once(':').context("ucet:heslo")?;
+    let logon = benilla_protocol::logon("localhost", user, pass)?;
+    let addr = logon
+        .realms
+        .first()
+        .map(|r| r.address.clone())
+        .unwrap_or_else(|| format!("localhost:{WORLD_PORT}"));
+    let mut session = WorldSession::connect(
+        &addr,
+        user,
+        logon.session_key,
+        logon.realms.first().map_or(0, |r| r.id),
+    )?;
+    let mut chars = session.char_enum()?;
+    if chars.is_empty() {
+        let code = session.create_character(&CharCreateReq {
+            name: hero.to_string(),
+            race,
+            class,
+            gender: 0,
+            skin: 0,
+            face: 0,
+            hair_style: 0,
+            hair_color: 0,
+            facial_hair: 0,
+        })?;
+        println!("sonda: {user} zaklada postavu {hero}, vysledek {code:#x}");
+        chars = session.char_enum()?;
+    }
+    let c = chars.first().context("ucet nema postavu")?;
+    session.take_glue_events();
+    Ok(Bot {
+        account: user.to_uppercase(),
+        hero: c.name.clone(),
+        guid: c.guid,
+        session,
+    })
+}
+
+/// Prikaz lobby z menu; vraci radky stavu (bez LB a LE).
+fn menu(bot: &mut Bot, command: &str) -> Result<Vec<String>> {
+    bot.session.hd_lobby(&format!("LB;{command}"))?;
+    Ok(bot
+        .session
+        .take_glue_events()
+        .into_iter()
+        .filter_map(|e| match e {
+            SessionEvent::HdData(line) if line != "LB" && line != "LE" => Some(line),
+            _ => None,
+        })
+        .collect())
+}
+
+fn field(lines: &[String], kind: &str, index: usize) -> Option<String> {
+    lines
+        .iter()
+        .find(|l| l.starts_with(&format!("{kind};")))
+        .and_then(|l| l.split(';').nth(index).map(str::to_string))
+}
+
+fn count(lines: &[String], kind: &str) -> usize {
+    lines.iter().filter(|l| l.starts_with(&format!("{kind};"))).count()
+}
+
+/// Vstup do sveta; vraci mapu ze `SMSG_LOGIN_VERIFY_WORLD`.
+fn enter(bot: &mut Bot) -> Result<u32> {
+    bot.session.set_read_timeout(None)?;
+    bot.session.player_login(bot.guid)?;
+    bot.session.set_active_mover(bot.guid)?;
+    bot.session.set_read_timeout(Some(Duration::from_millis(200)))?;
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while Instant::now() < deadline {
+        match bot.session.recv() {
+            Ok(ServerPacket::LoginVerifyWorld { map, .. }) => return Ok(map),
+            Ok(ServerPacket::NewWorld { map, .. }) => {
+                bot.session.worldport_ack()?;
+                return Ok(map);
+            }
+            Ok(ServerPacket::CharacterLoginFailed { .. }) => bail!("{}: server vstup odmitl", bot.hero),
+            _ => {}
+        }
+    }
+    bail!("{}: do sveta se nedostal", bot.hero)
+}
+
+/// Radky addonu Hero Defense (bez predpony), ktere prijdou za `secs` sekund, a jestli prislo
+/// `SMSG_LOGOUT_COMPLETE`.
+fn game(bot: &mut Bot, secs: f32) -> (Vec<String>, bool) {
+    let mut lines = Vec::new();
+    let mut out = false;
+    let deadline = Instant::now() + Duration::from_secs_f32(secs);
+    while Instant::now() < deadline {
+        match bot.session.recv() {
+            Ok(ServerPacket::MessageChat(m)) => {
+                if let Some(line) = m.text.strip_prefix("HD\t") {
+                    lines.push(line.to_string());
+                }
+            }
+            Ok(ServerPacket::LogoutComplete) => {
+                out = true;
+                break;
+            }
+            _ => {}
+        }
+    }
+    (lines, out)
+}
+
+fn say(bot: &mut Bot, command: &str) -> Result<()> {
+    bot.session
+        .send_addon_message(CHAT_TYPE_PARTY, None, &format!("HD\tLB;{command}"))
+}
+
+/// Kdo je podle radku O (hraci v instanci mimo hru u hradu) videt.
+fn sees(lines: &[String], hero: &str) -> bool {
+    lines
+        .iter()
+        .any(|l| l.starts_with("OL;") && l.contains(&format!("{hero}:")))
+}
+
+struct Tally {
+    bad: u32,
+}
+
+impl Tally {
+    fn check(&mut self, ok: bool, what: &str) {
+        println!("{} {what}", if ok { "ok   " } else { "CHYBA" });
+        if !ok {
+            self.bad += 1;
+        }
+    }
+}
+
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("sql") {
+        let (user, pass) = (args.get(2).context("ucet")?, args.get(3).context("heslo")?);
+        let (salt, verifier) = benilla_srp::generate_account(
+            &NormalizedString::new(user).map_err(|_| anyhow::anyhow!("jmeno uctu"))?,
+            &NormalizedString::new(pass).map_err(|_| anyhow::anyhow!("heslo"))?,
+        );
+        println!(
+            "INSERT INTO account (username, salt, verifier, expansion) VALUES ('{}', 0x{}, 0x{}, 2);",
+            user.to_uppercase(),
+            hex(&salt),
+            hex(&verifier),
+        );
+        return Ok(());
+    }
+
+    let spec = |name: &str| std::env::var(name).with_context(|| format!("nastav {name}=ucet:heslo"));
+
+    // `drz <vterin> <ucet>`: B a C zustanou v menu jako spoluhraci pro zkousku klientem. B pozve
+    // dany ucet do sveho lobby (a prijme jeho pripadnou zadost), C si zalozi vlastni lobby.
+    if args.get(1).map(String::as_str) == Some("drz") {
+        let secs: u64 = args.get(2).context("vterin")?.parse()?;
+        let target = args.get(3).context("ucet")?.to_uppercase();
+        let mut b = connect(&spec("HD_PROBE_B")?, "Sondab", 3, 3)?;
+        let mut c = connect(&spec("HD_PROBE_C")?, "Sondac", 1, 8)?;
+        let (hero_b, hero_c) = (b.hero.clone(), c.hero.clone());
+        menu(&mut b, &format!("H;{hero_b}"))?;
+        menu(&mut c, &format!("H;{hero_c}"))?;
+        menu(&mut c, "N")?;
+        let end = Instant::now() + Duration::from_secs(secs);
+        let mut last = String::new();
+        while Instant::now() < end {
+            let st = menu(&mut b, &format!("I;{target}"))?;
+            if st.iter().any(|l| l.starts_with(&format!("LQ;{target};"))) {
+                menu(&mut b, &format!("Y;{target}"))?;
+            }
+            menu(&mut c, "S")?;
+            let now = st.iter().filter(|l| l.starts_with("LS;") || l.starts_with("LM;")).cloned().collect::<Vec<_>>().join(" | ");
+            if now != last {
+                println!("sonda drz: {now}");
+                last = now;
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        return Ok(());
+    }
+    let mut a = connect(&spec("HD_PROBE_A")?, "Sondaa", 1, 1)?;
+    let mut b = connect(&spec("HD_PROBE_B")?, "Sondab", 3, 3)?;
+    let mut c = connect(&spec("HD_PROBE_C")?, "Sondac", 1, 8)?;
+    println!("sonda: A {} / {}, B {} / {}, C {} / {}", a.account, a.hero, b.account, b.hero, c.account, c.hero);
+    let mut t = Tally { bad: 0 };
+
+    // ---- menu: pozvanka -------------------------------------------------------------------
+    let hero_a = a.hero.clone();
+    let st = menu(&mut a, &format!("H;{hero_a}"))?;
+    t.check(field(&st, "LS", 1).as_deref() == Some("0"), "A zacina bez lobby");
+    let hero_b = b.hero.clone();
+    menu(&mut b, &format!("H;{hero_b}"))?;
+    let hero_c = c.hero.clone();
+    menu(&mut c, &format!("H;{hero_c}"))?;
+
+    let st = menu(&mut a, &format!("I;{}", b.account))?;
+    let lobby = field(&st, "LS", 1).unwrap_or_default();
+    t.check(lobby != "0" && !lobby.is_empty(), "pozvani zalozilo lobby A");
+    t.check(field(&st, "LS", 3).as_deref() == Some("1"), "A lobby vede");
+    t.check(
+        st.iter().any(|l| l.starts_with(&format!("LO;{};{hero_b};", b.account)) && l.ends_with(";1")),
+        "A vidi B online s hrdinou a znackou pozvan",
+    );
+    let st = menu(&mut b, "S")?;
+    t.check(field(&st, "LI", 1).as_deref() == Some(lobby.as_str()), "B ma pozvanku");
+    let st = menu(&mut b, &format!("A;{lobby}"))?;
+    t.check(field(&st, "LS", 1).as_deref() == Some(lobby.as_str()) && count(&st, "LM") == 2, "B prijal, lobby ma 2 cleny");
+    t.check(count(&st, "LI") == 0, "pozvanka po prijeti zmizela");
+
+    // ---- menu: zadost o vstup a zamitnuti -------------------------------------------------
+    let st = menu(&mut c, &format!("J;{lobby}"))?;
+    t.check(st.iter().any(|l| l.starts_with(&format!("LL;{lobby};")) && l.ends_with(";1")), "C vidi lobby se znackou zadano");
+    let st = menu(&mut a, "S")?;
+    t.check(field(&st, "LQ", 1).as_deref() == Some(c.account.as_str()), "A vidi zadost C");
+    let st = menu(&mut b, "S")?;
+    t.check(count(&st, "LQ") == 0, "B (neni vlastnik) zadost nevidi");
+    menu(&mut a, &format!("X;{}", c.account))?;
+    let st = menu(&mut c, "S")?;
+    t.check(count(&st, "LN") == 1, "C dostal hlasku o zamitnuti");
+    t.check(field(&st, "LS", 1).as_deref() == Some("0"), "C zustal bez lobby");
+
+    // ---- vstup do hry: A a B ve stejne instanci, C v jine -----------------------------------
+    let map = enter(&mut a)?;
+    t.check(map == HD_INSTANCE_MAP, &format!("A vstoupil na mapu instance (mapa {map})"));
+    let map = enter(&mut b)?;
+    t.check(map == HD_INSTANCE_MAP, &format!("B vstoupil na mapu instance (mapa {map})"));
+    let map = enter(&mut c)?;
+    t.check(map == HD_INSTANCE_MAP, &format!("C vstoupil na mapu instance (mapa {map})"));
+    let (la, _) = game(&mut a, 6.0);
+    let (lc, _) = game(&mut c, 6.0);
+    t.check(la.iter().any(|l| l.starts_with("S;")), "A dostava stav hry od hradu");
+    t.check(sees(&la, &b.hero), "A vidi B ve sve instanci");
+    t.check(!sees(&la, &c.hero), "A nevidi C (jina instance)");
+    t.check(lc.iter().any(|l| l.starts_with("S;")), "C dostava stav hry od sveho hradu");
+    t.check(!sees(&lc, &a.hero) && !sees(&lc, &b.hero), "C nevidi A ani B");
+    game(&mut b, 0.5);
+
+    // ---- ze hry: zadost o vstup, prijeti, pozvanka, odchod do menu --------------------------
+    say(&mut c, &format!("J;{lobby}"))?;
+    let (la, _) = game(&mut a, 4.0);
+    t.check(la.iter().any(|l| l.starts_with(&format!("LBQ;{};", c.account))), "A ve hre dostal zadost C");
+    say(&mut a, &format!("Y;{}", c.account))?;
+    let (lc, _) = game(&mut c, 4.0);
+    t.check(lc.iter().any(|l| l.starts_with(&format!("LBI;{lobby};"))), "C ve hre dostal pozvanku (prijeta zadost)");
+    say(&mut c, &format!("A;{lobby}"))?;
+    let (_, out) = game(&mut c, 8.0);
+    t.check(out, "C po prijeti odesel ze hry do menu");
+    c.session.set_read_timeout(None)?;
+    let st = menu(&mut c, "S")?;
+    t.check(field(&st, "LS", 1).as_deref() == Some(lobby.as_str()) && count(&st, "LM") == 3, "C je v lobby A, lobby ma 3 cleny");
+    t.check(field(&st, "LS", 4).as_deref() == Some("2"), "stav lobby ukazuje 2 hrace ve hre");
+    let map = enter(&mut c)?;
+    t.check(map == HD_INSTANCE_MAP, "C vstoupil do bezici instance lobby");
+    let (la, _) = game(&mut a, 6.0);
+    t.check(sees(&la, &c.hero), "A ted vidi C ve sve instanci");
+
+    say(&mut b, "L")?;
+    let (_, out) = game(&mut b, 8.0);
+    t.check(out, "B po odchodu z lobby odesel ze hry do menu");
+    b.session.set_read_timeout(None)?;
+    let st = menu(&mut b, "S")?;
+    t.check(field(&st, "LS", 1).as_deref() == Some("0"), "B je bez lobby");
+    let map = enter(&mut b)?;
+    t.check(map == HD_INSTANCE_MAP, "B vstoupil znovu (vlastni lobby)");
+    let (lb, _) = game(&mut b, 6.0);
+    t.check(!sees(&lb, &a.hero) && !sees(&lb, &c.hero), "B je ve vlastni instanci, A ani C nevidi");
+    let (la, _) = game(&mut a, 3.0);
+    t.check(!sees(&la.iter().rev().take(6).cloned().collect::<Vec<_>>(), &b.hero), "A uz B nevidi");
+
+    println!("sonda: chyb {}", t.bad);
+    std::process::exit(if t.bad == 0 { 0 } else { 1 });
+}

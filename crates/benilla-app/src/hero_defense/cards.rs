@@ -62,7 +62,21 @@ pub(super) fn plugin(app: &mut App) {
             Update,
             (sync_offer, choose_card, later_button, reroll_button, animate_cards, fill_icons).chain(),
         )
-        .add_systems(Update, answer_icon_requests);
+        .add_systems(Update, answer_icon_requests)
+        .add_systems(OnExit(crate::char_select::ClientState::InWorld), close_on_leaving_world);
+}
+
+/// Odchod ze sveta zavre otevrenou nabidku karet. Karty kresli klient mimo okna Lua, takze je
+/// konec herniho rozhrani sam neschova: po odhlaseni s otevrenou nabidkou (i po odchodu z lobby,
+/// kterym server hrace posle do menu, changelog 45) zustavaly viset pres hlavni menu.
+fn close_on_leaving_world() {
+    if let Ok(mut b) = HD_CARDS.lock() {
+        if b.open {
+            b.open = false;
+            b.cards.clear();
+            b.serial = b.serial.wrapping_add(1);
+        }
+    }
 }
 
 /// Odpovi na dotazy addonu `HeroDefense_SpellIcon`: cesta ikony kouzla ze `SpellIcon.dbc`
