@@ -1982,6 +1982,12 @@ pub(crate) fn drive_glue_mgr(
                             .push(crate::net::CharRequest::RealmSplit(state).into());
                     }
                 }
+                GlueRequest::HdLobby(text) => {
+                    if mgr.connected {
+                        mgr.park_out
+                            .push(crate::net::CharRequest::HdLobby(text).into());
+                    }
+                }
                 GlueRequest::Screenshot => {}
             }
         }

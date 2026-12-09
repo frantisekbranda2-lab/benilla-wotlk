@@ -748,6 +748,16 @@ pub(super) fn install(lua: &Lua) -> mlua::Result<()> {
             Ok(())
         })?,
     )?;
+    // Hero Defense: prikaz lobby (`LB;...`) z menu; odpoved prijde udalosti `HD_GLUE_DATA`.
+    g.set(
+        "HeroDefense_LobbySend",
+        lua.create_function(|lua, text: String| {
+            if text.len() <= 200 && !text.contains(' ') {
+                queue(lua, GlueRequest::HdLobby(text));
+            }
+            Ok(())
+        })?,
+    )?;
     g.set(
         "RequestRealmSplitInfo",
         lua.create_function(|lua, _: MultiValue| {

@@ -6,6 +6,9 @@ pub const SMSG_CHAR_ENUM: u16 = 0x003B;
 /// Hero Defense: vlastni data ze serveru do menu (statistiky hrdinu, zebricek), text. Ladici
 /// opcode, ktery puvodni server klientum neposila.
 pub const SMSG_DBLOOKUP: u16 = 0x0003;
+/// Hero Defense: prikaz lobby z menu na server (`LB;...`, jeden C retezec). Ladici opcode, ktery
+/// puvodni klient neposila; server ho prijima jen s upravou jadra (changelog 45).
+pub const CMSG_DBLOOKUP: u16 = 0x0002;
 // Character delete: CMSG a full u64 guid, SMSG one result byte (`CHAR_DELETE_SUCCESS` = 0x39).
 pub const CMSG_CHAR_DELETE: u16 = 0x0038;
 pub const SMSG_CHAR_DELETE: u16 = 0x003C;

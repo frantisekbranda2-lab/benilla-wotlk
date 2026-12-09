@@ -397,3 +397,19 @@ fn wow_lit_materials(
             .insert(MeshMaterial3d(material));
     }
 }
+
+/// Cislo mapy instance hry na serveru (modul `hd_defs.h`, `HD_INSTANCE_MAP`).
+pub(crate) const HD_INSTANCE_MAP: u32 = 900;
+/// Mapa, jejiz data instance pouziva: Kalimdor.
+const HD_INSTANCE_DATA_MAP: u32 = 1;
+
+/// Mapa, podle ktere klient hleda data (teren, oblohu, minimapu, hudbu), pro cislo mapy ze
+/// serveru. Kazda hra Hero Defense bezi ve vlastni instanci mapy [`HD_INSTANCE_MAP`], ktera je
+/// vyrez Kalimdoru kolem hradu se stejnymi souradnicemi; v datech klienta takova mapa neni.
+pub(crate) fn data_map(server_map: u32) -> u32 {
+    if server_map == HD_INSTANCE_MAP {
+        HD_INSTANCE_DATA_MAP
+    } else {
+        server_map
+    }
+}
