@@ -100,6 +100,12 @@ pub(super) fn exploration_xp(
     sound_out: &mut MessageWriter<crate::net::ServerSoundMessage>,
     chat_log: &mut crate::ui_script::live::UiEvents,
 ) {
+    // Hero Defense: herni plocha lezi v oblastech WoW, jejichz nazvy hra nahrazuje vlastnimi
+    // (`hero_defense::place`); jejich objeveni se proto hraci neohlasuje (hlaska, radek chatu, zvuk).
+    if crate::hero_defense::place::is_stock_area(x.area_id) {
+        debug!("exploration: area {} lezi pod herni plochou, bez hlasky", x.area_id);
+        return;
+    }
     let Some(name) = area_table.and_then(|t| t.0.name(x.area_id)) else {
         warn!(
             "exploration: discovered area {} has no AreaTable row — no message, no sound",

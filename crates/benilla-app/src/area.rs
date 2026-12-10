@@ -226,6 +226,8 @@ fn feed_zone_events(
     areas: Option<Res<AreaTableRes>>,
     factions: Option<Res<Factions>>,
     self_store: Query<&ObjectStore, With<SelfPlayer>>,
+    // Hero Defense: kde hrdina stoji, pro nazvy mist herni plochy.
+    self_place: Query<&Transform, With<SelfPlayer>>,
     movers: Query<(), With<crate::net::ActiveMover>>,
     roster: Option<Res<crate::char_select::Roster>>,
     mut cache: Local<crate::ui_script::VmMemo<ZoneCache>>,
@@ -244,7 +246,20 @@ fn feed_zone_events(
     if movers.is_empty() && self_store.is_empty() {
         return;
     }
-    let Some(leaf) = world.area() else { return };
+    // Hero Defense: na herni plose misto nazvu z AreaTable (The Shimmering Flats, Mirage Raceway)
+    // nazev hry a misto podle polohy hrdiny: okoli hradu, nebo arena 1 az 8.
+    let hd_place = self_place.single().ok().and_then(|tf| {
+        let [x, y, _] = benilla_assets::coords::bevy_to_wow(tf.translation);
+        crate::hero_defense::place::names(x, y)
+    });
+    // U hradu teren pod hrdinou cislo oblasti nema (zkouska 10. 12. 2026: v lobby neprisla zadna
+    // udalost zony); na herni plose se pak bere zona, ve ktere plocha lezi.
+    let stock_zone = hd_place
+        .as_ref()
+        .map(|_| crate::hero_defense::place::STOCK_ZONE);
+    let Some(leaf) = world.area().or(stock_zone) else {
+        return;
+    };
     let Some(leaf_row) = areas.0.get(leaf) else {
         // An unknown id keeps the last state, as the resolver does for areaId 0.
         return;
@@ -320,8 +335,16 @@ fn feed_zone_events(
             subzone_text = b.to_string();
         }
     }
+    // Hero Defense: texty herni plochy (`hd_place` vyse). Cislo zony je pro volbu udalosti jedno,
+    // at hranice oblasti WoW uprostred plochy neohlasi novou zonu.
+    let mut signal_zone = zone;
+    if let Some((hd_zone, hd_sub)) = hd_place {
+        zone_text = hd_zone.to_string();
+        subzone_text = hd_sub;
+        signal_zone = crate::hero_defense::place::ZONE_ID;
+    }
     let signal = ZoneSignal {
-        zone_id: zone,
+        zone_id: signal_zone,
         zone_text,
         subzone_text,
         indoor,

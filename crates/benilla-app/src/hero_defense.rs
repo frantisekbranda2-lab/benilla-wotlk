@@ -40,8 +40,10 @@ mod cards;
 pub(crate) use bars::BarHits;
 mod grid;
 pub(crate) mod item_names;
+pub(crate) mod lang;
 mod loading;
 mod loot_beam;
+pub(crate) mod place;
 mod remote_log;
 pub(crate) mod spell_text;
 mod telegraphs;
@@ -172,6 +174,7 @@ pub(crate) fn plugin(app: &mut App) {
     loading::plugin(app);
     loot_beam::plugin(app);
     remote_log::plugin(app);
+    lang::plugin(app);
     app.add_systems(
         Update,
         (forget_rebuilt, swap_models, hide_original, keep_bound, wow_lit_materials).chain(),

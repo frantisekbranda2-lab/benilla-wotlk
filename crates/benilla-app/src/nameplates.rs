@@ -539,6 +539,8 @@ pub(crate) fn drive_nameplates(
         Query<&crate::unit_auras::UnitAuras>,
         Option<Res<crate::ui_action::Spells>>,
         Local<ImageCasters>,
+        // Hero Defense: slovnik addonu pro jmena a podtituly NPC v jazyce hry.
+        Res<crate::hero_defense::lang::Dictionary>,
     ),
     names: Res<NameCache>,
     // The guild cache, the a5 line's text; a miss sends `CMSG_GUILD_QUERY`.
@@ -576,6 +578,7 @@ pub(crate) fn drive_nameplates(
         auras,
         spells,
         mut image_cache,
+        hd_dictionary,
     ) = gates;
     let (self_guid, own_store) = self_store
         .single()
@@ -753,6 +756,11 @@ pub(crate) fn drive_nameplates(
         let Some(name) = names.peek_unit(line_guid, line_store) else {
             continue;
         };
+        // Hero Defense: jmena NPC a jednotek ma server cesky; v anglictine se bere preklad ze
+        // slovniku addonu, jako u tooltipu teze jednotky. Jmena hracu se neprekladaji.
+        let npc = line_net.kind == EntityKind::Unit;
+        let hd_name = npc.then(|| hd_dictionary.translate(name)).flatten();
+        let name = hd_name.as_deref().unwrap_or(name);
         // The player flag prefixes (a1-a3 and Dev), glued onto the name with no space.
         let flags = if line_net.kind == EntityKind::Player {
             line_store.map_or(0, |s| s.0.player_flags())
@@ -776,6 +784,11 @@ pub(crate) fn drive_nameplates(
                 .and_then(|s| crate::ui_guild::unit_guild_name(&s.0, &guilds, &net_commands)),
             _ => None,
         };
+        let hd_bracketed = match bracketed {
+            Some(text) if npc => hd_dictionary.translate(text),
+            _ => None,
+        };
+        let bracketed = hd_bracketed.as_deref().or(bracketed);
         // The highlight colour (`0x718ac0`), the ring's own: the combat flash first, while we
         // melee this unit, then the resolver. A unit whose fields have not streamed reads neutral.
         let color = if flash.unit == Some(entity) {
