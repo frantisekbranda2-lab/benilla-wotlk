@@ -30,15 +30,17 @@
                        color: #1a1206; background: #c8a24a; border: 0; border-radius: 3px; cursor: pointer; }
   #prihlaseni button:hover { background: #dcb65c; }
   #prihlaseni button:disabled { background: #6b5a30; cursor: default; }
-  #hlaska { min-height: 2.8em; margin: 14px 0 0; font-size: 14px; text-align: center; color: #c8b27a; }
+  /* Bez hlasky radek neni (drive rezerva 2.8em: pod tlacitkem vypadala jako chyba rozvrzeni). */
+  #hlaska { margin: 14px 0 0; font-size: 14px; text-align: center; color: #c8b27a; }
+  #hlaska:empty, #hlaska-spravce:empty, #hlaska-zadost:empty { display: none; }
   #hlaska.chyba { color: #e06c5a; }
   #sezeni { margin: 8px 0 0; font-size: 12px; text-align: center; color: #8a7a52; }
   #sezeni a, .prepnout a { color: #c8b27a; }
   .prepnout { margin: 10px 0 0; font-size: 13px; text-align: center; color: #8a7a52; }
   .prepnout[hidden], #prihlaseni form[hidden] { display: none; }
   #prihlaseni .napoveda { margin: 3px 0 0; font-size: 12px; color: #8a7a52; }
-  #hlaska-spravce { min-height: 2.8em; margin: 14px 0 0; font-size: 14px; text-align: center; color: #e06c5a; }
-  #hlaska-zadost { min-height: 2.8em; margin: 14px 0 0; font-size: 14px; text-align: center; color: #c8b27a; }
+  #hlaska-spravce { margin: 14px 0 0; font-size: 14px; text-align: center; color: #e06c5a; }
+  #hlaska-zadost { margin: 14px 0 0; font-size: 14px; text-align: center; color: #c8b27a; }
   #hlaska-zadost.chyba { color: #e06c5a; }
   #pozadi { position: fixed; left: 10px; bottom: 8px; color: #c8b27a; font: 12px/1.4 Georgia, serif;
             opacity: .8; pointer-events: none; text-shadow: 0 0 3px #000, 0 0 3px #000; }

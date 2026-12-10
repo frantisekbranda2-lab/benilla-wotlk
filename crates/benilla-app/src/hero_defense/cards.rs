@@ -43,7 +43,7 @@ const DEAL_STAGGER: f32 = 0.09;
 const DEAL_SECS: f32 = 0.38;
 const PICK_SECS: f32 = 0.28;
 
-const RARITY_NAMES: [&str; 5] = ["Common", "Uncommon", "Rare", "Epic", "Legendary"];
+const RARITY_NAMES: [&str; 5] = ["Bezna", "Neobvykla", "Vzacna", "Epicka", "Legendarni"];
 /// Sesta barva (zlata) je jen pro kartu rasy (The Venture Co.), kouzla maji rarity 0 az 4.
 const RARITY_COLORS: [Color; 6] = [COMMON, UNCOMMON, RARE, EPIC, LEGENDARY, GOLD];
 /// Nadpis podle kategorie nabidky: 0 az 3 knizky, 4 vyber za level (`HdSpellbook::Update`), 5 vyber
@@ -301,6 +301,8 @@ fn spawn_root(
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
+                // Stred o kus vys: tlacitka pod kartami jinak lezi pres listu jednotek.
+                padding: UiRect::bottom(Val::Px(90.0)),
                 ..default()
             },
             GlobalZIndex(420),
@@ -309,7 +311,12 @@ fn spawn_root(
         .with_children(|root| {
             let title = TITLES.get(usize::from(category)).copied().unwrap_or("KNIHA KOUZEL");
             root.spawn(centered(f, title, 52.0, GOLD));
-            let hint = if race { "Za koho budes stavet jednotky" } else { "Vyber si kartu" };
+            // Napoveda je jen tady nad kartami: radek pod nimi zakryvala lista jednotek.
+            let hint = if race {
+                "Za koho budes stavet jednotky? Klikni na kartu."
+            } else {
+                "Klikni na kartu, kterou chces"
+            };
             root.spawn(centered(f, hint, 16.0, Color::srgb(0.85, 0.78, 0.6)));
             root.spawn(Node {
                 // Sest karet ras vedle sebe: uzsi mezery, at se vejdou i na mensi obrazovku.
@@ -322,7 +329,6 @@ fn spawn_root(
                     spawn_card(row, f, i, card, race, spells, me, fills);
                 }
             });
-            root.spawn(centered(f, "Klikni na kartu", 14.0, DIM));
             // Vyber rasy nema "Vybrat pozdeji": hrac klikne na kartu rasy (i te, kterou uz ma).
             if race {
                 return;

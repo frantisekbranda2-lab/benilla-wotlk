@@ -5,8 +5,9 @@
 <meta name="robots" content="noindex">
 <title>Argent Stand: správa</title>
 <style>
+  html { color-scheme: dark; scrollbar-color: #5a4a22 #16110a; }
   html, body { margin: 0; min-height: 100%; background: #0b0905; font: 14px/1.45 Verdana, Arial, sans-serif; color: #d8c89a; }
-  header { display: flex; align-items: baseline; gap: 16px; padding: 14px 20px; border-bottom: 1px solid #5a4a22; background: #120e07; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 14px 20px; border-bottom: 1px solid #5a4a22; background: #120e07; }
   header h1 { margin: 0; font: normal 22px Georgia, serif; color: #f0d890; }
   header .kdo { margin-left: auto; font-size: 12px; color: #8a7a52; }
   main { padding: 6px 20px 40px; }
@@ -55,7 +56,16 @@
   input[type=number] { width: 80px; }
   .radek { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
   .radek label { color: #8a7a52; }
-  #hledat { width: 300px; max-width: 100%; }
+  #hledat { flex: 1 1 180px; min-width: 0; max-width: 300px; }
+  /* Uzka obrazovka (telefon): hlavicka se zalomi, okraje mensi, zalozky se vejdou vedle sebe. */
+  @media (max-width: 560px) {
+    header { padding: 10px 12px; }
+    header h1 { font-size: 18px; }
+    header .kdo { margin-left: 0; flex-basis: 100%; }
+    main { padding: 6px 10px 30px; }
+    nav button { padding: 7px 11px; }
+    .radek .poznamka { flex-basis: 100%; }
+  }
   #hlaska { position: fixed; right: 16px; bottom: 14px; max-width: 70vw; padding: 8px 14px; border-radius: 4px; color: #f4e9c8; background: #23351a; box-shadow: 0 2px 14px #000; }
   #hlaska.chyba { background: #5a2a22; }
   #brana, .brana { box-sizing: border-box; width: 340px; max-width: 94vw; margin: 12vh auto 0; padding: 24px 28px; border: 1px solid #5a4a22; border-radius: 6px; background: #0d0a05; }

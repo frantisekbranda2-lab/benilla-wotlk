@@ -811,7 +811,8 @@ fn glue_ffx(
 /// schova cela scena (model a jeji castice, deti [`CreateScene::root`]); zustane hrdina (a mazlicek,
 /// ti stoji jinde) na pruhlednem pozadi a obrazek je pod nim. Svetlo sceny a misto hrdiny
 /// zustavaji. Plati i pro ucet bez hrdiny (na scene nikdo nestoji, `look` je `None`): rozhoduje,
-/// ze je videt panel vyberu postavy ([`GluePreview::select`]). Login a tvorba postavy beze zmeny.
+/// ze je videt panel vyberu postavy ([`GluePreview::select`]). Tvorba hrdiny ma stejny obrazek
+/// (changelog 62), scena se schova i tam; login beze zmeny.
 pub(super) fn hd_bare_select_scene(
     preview: Res<GluePreview>,
     scene: Res<CreateScene>,
@@ -825,7 +826,9 @@ pub(super) fn hd_bare_select_scene(
         .as_deref()
         .and_then(|c| c.get("hdMenuBackdrop"))
         .is_some_and(|v| v == "1");
-    let bare = on && (preview.select || matches!(preview.look, Some(GlueLook::Select(_))));
+    let bare = on
+        && (preview.select
+            || matches!(preview.look, Some(GlueLook::Select(_) | GlueLook::Create(_))));
     if bare {
         let Ok(children) = kids.get(scene.root) else {
             return;
