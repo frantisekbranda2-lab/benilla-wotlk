@@ -17,6 +17,9 @@
 //! a zkontroluje odpovedi serveru vcetne odmitnuti (staci HD_PROBE_A). Ulozi dva feedbacky
 //! a server jich uctu dovoli deset za hodinu: nejvys pet behu za hodinu.
 //!
+//! `-- hlasovani` projde hlasovani o startu a ukonceni hry (changelog 70 modulu serveru): dva
+//! hraci v jednom lobby a jeden sam.
+//!
 //! Druhy tvar vypise prikaz SQL, ktery ucet zalozi v databazi `acore_auth` (pro zkusebni ucty
 //! na mistnim serveru). Ucet bez postavy si sonda postavu zalozi sama.
 
@@ -422,6 +425,84 @@ fn main() -> Result<()> {
     let mut c = connect(&spec("HD_PROBE_C")?, "Sondac", 1, 8)?;
     println!("sonda: A {} / {}, B {} / {}, C {} / {}", a.account, a.hero, b.account, b.hero, c.account, c.hero);
     let mut t = Tally { bad: 0 };
+
+    // `hlasovani`: start a ukonceni hry hlasovanim (changelog 70 modulu serveru). A a B v jednom
+    // lobby: start navrhne A a projde az hlasem B, ukonceni neprojde s hlasem proti a projde
+    // s hlasem pro. C je ve hre sam: spousti i ukoncuje bez hlasovani.
+    if args.get(1).map(String::as_str) == Some("hlasovani") {
+        let hd = |bot: &mut Bot, command: &str| bot.session.send_addon_message(CHAT_TYPE_PARTY, None, &format!("HD\t{command}"));
+        // Posledni radek daneho druhu, rozdeleny na pole.
+        let last = |lines: &[String], kind: &str| -> Vec<String> {
+            lines.iter().rev().find(|l| l.starts_with(&format!("{kind};")))
+                .map(|l| l.split(';').map(str::to_string).collect()).unwrap_or_default()
+        };
+        let at = |f: &[String], i: usize| f.get(i).cloned().unwrap_or_default();
+        let (hero_a, hero_b) = (a.hero.clone(), b.hero.clone());
+        menu(&mut a, &format!("H;{hero_a}"))?;
+        menu(&mut b, &format!("H;{hero_b}"))?;
+        let st = menu(&mut a, &format!("I;{}", b.account))?;
+        let lobby = field(&st, "LS", 1).unwrap_or_default();
+        let st = menu(&mut b, &format!("A;{lobby}"))?;
+        t.check(count(&st, "LM") == 2, "A a B jsou v jednom lobby");
+        enter(&mut a)?;
+        enter(&mut b)?;
+        game(&mut a, 3.0);
+        game(&mut b, 1.0);
+        hd(&mut a, "join")?;
+        hd(&mut b, "join")?;
+        game(&mut a, 2.0);
+        game(&mut b, 0.5);
+        hd(&mut a, "start")?;
+        let (lb, _) = game(&mut b, 2.5);
+        let pz = last(&lb, "PZ");
+        t.check(at(&pz, 4) == "S" && at(&pz, 8) == "2" && at(&pz, 11) == "0", &format!("start: B vidi hlasovani o startu, potreba 2, hra nebezi ({pz:?})"));
+        let s = last(&lb, "S");
+        t.check(at(&s, 1) == "L", "start: po navrhu A je porad lobby");
+        hd(&mut b, "PV;1")?;
+        let (la, _) = game(&mut a, 4.0);
+        let s = last(&la, "S");
+        t.check(!s.is_empty() && at(&s, 1) != "L", &format!("start: po hlasu B hra bezi (faze {})", at(&s, 1)));
+        let pz = last(&la, "PZ");
+        t.check(at(&pz, 4) == "0" && at(&pz, 11) == "1", &format!("start: hlasovani skoncilo, hra bezi ({pz:?})"));
+        game(&mut b, 0.5);
+
+        hd(&mut a, "end")?;
+        let (lb, _) = game(&mut b, 2.5);
+        let pz = last(&lb, "PZ");
+        t.check(at(&pz, 4) == "E" && at(&pz, 5) == hero_a, &format!("konec: B vidi hlasovani o ukonceni od A ({pz:?})"));
+        hd(&mut b, "PV;0")?;
+        let (la, _) = game(&mut a, 2.5);
+        let (pz, s) = (last(&la, "PZ"), last(&la, "S"));
+        t.check(at(&pz, 4) == "0" && at(&pz, 11) == "1" && at(&s, 1) != "L", &format!("konec: s hlasem proti hra bezi dal ({pz:?})"));
+        game(&mut b, 0.5);
+        hd(&mut b, "end")?;
+        let (la, _) = game(&mut a, 2.5);
+        let pz = last(&la, "PZ");
+        t.check(at(&pz, 4) == "E" && at(&pz, 5) == hero_b, &format!("konec: A vidi hlasovani o ukonceni od B ({pz:?})"));
+        hd(&mut a, "PV;1")?;
+        let (lb, _) = game(&mut b, 4.0);
+        let s = last(&lb, "S");
+        t.check(at(&s, 1) == "L", &format!("konec: po hlasu A hra skoncila (faze {})", at(&s, 1)));
+
+        // C sam ve vlastni instanci.
+        let hero_c = c.hero.clone();
+        menu(&mut c, &format!("H;{hero_c}"))?;
+        enter(&mut c)?;
+        game(&mut c, 3.0);
+        hd(&mut c, "join")?;
+        game(&mut c, 1.5);
+        hd(&mut c, "start")?;
+        let (lc, _) = game(&mut c, 3.0);
+        let s = last(&lc, "S");
+        t.check(!s.is_empty() && at(&s, 1) != "L", &format!("sam: start bez hlasovani (faze {})", at(&s, 1)));
+        t.check(!lc.iter().any(|l| l.starts_with("PZ;") && l.split(';').nth(4) == Some("S")), "sam: zadne hlasovani o startu");
+        hd(&mut c, "end")?;
+        let (lc, _) = game(&mut c, 3.0);
+        let s = last(&lc, "S");
+        t.check(at(&s, 1) == "L", &format!("sam: ukonceni bez hlasovani (faze {})", at(&s, 1)));
+        println!("sonda hlasovani: chyb {}", t.bad);
+        std::process::exit(if t.bad == 0 { 0 } else { 1 });
+    }
 
     // ---- menu: pozvanka -------------------------------------------------------------------
     let hero_a = a.hero.clone();
