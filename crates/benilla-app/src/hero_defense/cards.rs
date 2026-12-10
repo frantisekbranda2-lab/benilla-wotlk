@@ -219,9 +219,37 @@ fn centered(font: &Handle<Font>, s: impl Into<String>, size: f32, color: Color) 
     )
 }
 
-/// Text ze serveru: `^` je novy radek, `>>` sipka.
+/// Text ze serveru: `^` je novy radek, `>>` sipka. Kody barev WoW (`|cAARRGGBB`, `|r`) pryc: karta
+/// je nekresli a text z tooltipu (popis kouzla od addonu v jinem jazyce) je muze nest.
 fn display(s: &str) -> String {
-    s.replace('^', "\n").replace(">>", "\u{00bb}")
+    plain(s).replace('^', "\n").replace(">>", "\u{00bb}")
+}
+
+/// Text bez kodu barev WoW; `||` je svislitko.
+fn plain(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('|') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 1..];
+        let code = after.as_bytes();
+        if code.first() == Some(&b'|') {
+            out.push('|');
+            rest = &after[1..];
+        } else if matches!(code.first(), Some(b'r' | b'R')) {
+            rest = &after[1..];
+        } else if matches!(code.first(), Some(b'c' | b'C'))
+            && code.len() >= 9
+            && code[1..9].iter().all(u8::is_ascii_hexdigit)
+        {
+            rest = &after[9..];
+        } else {
+            out.push('|');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Radek textu ze serveru, ktery zacina `!`, je vzacne vylepseni (cile navic, `HdSpellbook`
@@ -423,7 +451,9 @@ fn spawn_card(
         RelativeCursorPosition::default(),
         Node {
             width: Val::Px(card_w),
-            height: Val::Px(card_h),
+            // Nejmensi vyska: karta s delsim textem vyroste a ostatni karty v rade se ji prizpusobi
+            // (rada je roztahuje), takze text nikdy nepretece pres spodni okraj.
+            min_height: Val::Px(card_h),
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
             padding: UiRect::new(Val::Px(16.0), Val::Px(16.0), Val::Px(18.0), Val::Px(14.0)),
@@ -442,15 +472,29 @@ fn spawn_card(
         Visibility::Hidden,
     ))
     .with_children(|c| {
-        // Tmava licni strana osvetlena shora barvou rarity.
+        // Tmava licni strana osvetlena shora barvou rarity. Prechod ma vysku zakladni karty (zare
+        // u ikony se pocita z ni); kdyz karta vyroste, pokracuje pod nim plocha v jeho spodni barve.
         let inner_h = card_h - 4.0;
+        let face_bottom = Color::srgba(0.02, 0.015, 0.01, 0.98);
+        c.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                top: Val::Px(inner_h),
+                bottom: Val::Px(0.0),
+                ..default()
+            },
+            BackgroundColor(face_bottom),
+            bevy::ui::FocusPolicy::Pass,
+        ));
         c.spawn((
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(0.0),
                 right: Val::Px(0.0),
                 top: Val::Px(0.0),
-                bottom: Val::Px(0.0),
+                height: Val::Px(inner_h),
                 ..default()
             },
             MaterialNode(
@@ -459,7 +503,7 @@ fn spawn_card(
                         rc.mix(&Color::BLACK, 0.55).with_alpha(0.98),
                         Color::srgba(0.05, 0.04, 0.035, 0.97),
                         0.42,
-                        Color::srgba(0.02, 0.015, 0.01, 0.98),
+                        face_bottom,
                         0.0, // ostre rohy jako okna addonu
                     )
                     .with_glow(
@@ -824,5 +868,36 @@ fn fill_icons(
             img.color = Color::WHITE;
         }
         commands.entity(e).insert(IconDone);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn card_text_drops_wow_color_codes() {
+        assert_eq!(plain("|cffffffffEach 3 s: 12, total 96 (8x)|r"), "Each 3 s: 12, total 96 (8x)");
+        assert_eq!(plain("a |cFF1EFF00+ Tick base: 12|R b"), "a + Tick base: 12 b");
+        assert_eq!(plain("5 || 6"), "5 | 6");
+        // Co kod barvy neni, zustava: svislitko na konci, kratky nebo nehexadecimalni kod.
+        assert_eq!(plain("konec |"), "konec |");
+        assert_eq!(plain("|cff12 kratke"), "|cff12 kratke");
+        assert_eq!(plain("|czzzzzzzz text"), "|czzzzzzzz text");
+        assert_eq!(plain("žluťoučký |cffffd100kůň|r"), "žluťoučký kůň");
+    }
+
+    #[test]
+    fn card_text_lines_keep_the_rare_mark_and_lose_codes() {
+        let lines = text_lines("Popis^^|cffffffffBonus: +2|r^!Cile 1 >> 2");
+        assert_eq!(
+            lines,
+            vec![
+                ("Popis".to_string(), false),
+                (String::new(), false),
+                ("Bonus: +2".to_string(), false),
+                ("Cile 1 \u{00bb} 2".to_string(), true),
+            ]
+        );
     }
 }
