@@ -192,6 +192,13 @@ impl FillMaterial {
         self.fill.glow_at = Vec4::new(at.x, at.y, radii.x, radii.y);
         self
     }
+
+    /// Prechod i zare se pocitaji pro tuto vysku v bodech; vyssi plocha pod ni pokracuje spodni
+    /// barvou (karta, ktera vyrostla s textem). Bez toho se pocitaji z vysky plochy.
+    fn with_base_height(mut self, px: f32) -> Self {
+        self.fill.shape.w = px;
+        self
+    }
 }
 
 // ---- texty ---------------------------------------------------------------------------------------
@@ -472,29 +479,18 @@ fn spawn_card(
         Visibility::Hidden,
     ))
     .with_children(|c| {
-        // Tmava licni strana osvetlena shora barvou rarity. Prechod ma vysku zakladni karty (zare
-        // u ikony se pocita z ni); kdyz karta vyroste, pokracuje pod nim plocha v jeho spodni barve.
+        // Tmava licni strana osvetlena shora barvou rarity: jedna plocha pres celou kartu. Prechod
+        // a zare u ikony se pocitaji pro vysku zakladni karty (`with_base_height`); kdyz karta
+        // vyroste s textem, pokracuje plocha pod ni spodni barvou prechodu. Dve plochy pod sebou
+        // nechavaly na styku viditelnou linku.
         let inner_h = card_h - 4.0;
-        let face_bottom = Color::srgba(0.02, 0.015, 0.01, 0.98);
-        c.spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                right: Val::Px(0.0),
-                top: Val::Px(inner_h),
-                bottom: Val::Px(0.0),
-                ..default()
-            },
-            BackgroundColor(face_bottom),
-            bevy::ui::FocusPolicy::Pass,
-        ));
         c.spawn((
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(0.0),
                 right: Val::Px(0.0),
                 top: Val::Px(0.0),
-                height: Val::Px(inner_h),
+                bottom: Val::Px(0.0),
                 ..default()
             },
             MaterialNode(
@@ -503,14 +499,15 @@ fn spawn_card(
                         rc.mix(&Color::BLACK, 0.55).with_alpha(0.98),
                         Color::srgba(0.05, 0.04, 0.035, 0.97),
                         0.42,
-                        face_bottom,
+                        Color::srgba(0.02, 0.015, 0.01, 0.98),
                         0.0, // ostre rohy jako okna addonu
                     )
                     .with_glow(
                         rc.with_alpha(0.45),
                         Vec2::new(0.5, 60.0 / inner_h),
                         Vec2::new((card_w - 4.0) / 2.0 / inner_h, 90.0 / inner_h),
-                    ),
+                    )
+                    .with_base_height(inner_h),
                 ),
             ),
             bevy::ui::FocusPolicy::Pass,

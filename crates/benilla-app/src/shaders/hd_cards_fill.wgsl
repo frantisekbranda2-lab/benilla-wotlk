@@ -17,7 +17,10 @@ struct Fill {
     glow: vec4<f32>,
     // The light's centre in UV, then its radii, both as fractions of the node's height.
     glow_at: vec4<f32>,
-    // x: corner radius (px); y: 0 vertical ramp, 1 radial; z: the ramp's middle stop (0..1).
+    // x: corner radius (px); y: 0 vertical ramp, 1 radial; z: the ramp's middle stop (0..1);
+    // w: the height in px the vertical ramp and the light are laid out for, 0 = the node's own.
+    // A node taller than that keeps the layout and continues below it in `c` (Hero Defense: a card
+    // that grew with its text).
     shape: vec4<f32>,
 };
 
@@ -79,8 +82,9 @@ fn rounded(p: vec2<f32>, h: vec2<f32>, r: f32) -> f32 {
 @fragment
 fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     var col: vec4<f32>;
+    let base_h = select(in.size.y, fill.shape.w, fill.shape.w > 0.0);
     if fill.shape.y < 0.5 {
-        let t = in.uv.y;
+        let t = clamp(in.uv.y * in.size.y / max(base_h, 1.0), 0.0, 1.0);
         let m = clamp(fill.shape.z, 0.001, 0.999);
         if t < m {
             col = mix_ok(fill.a, fill.b, t / m);
@@ -94,8 +98,9 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
 
     // The light, composited source-over onto the fill.
     if fill.glow.a > 0.0 {
-        let radii = max(fill.glow_at.zw * in.size.y, vec2<f32>(1.0));
-        let d = length((in.uv - fill.glow_at.xy) * in.size / radii);
+        let radii = max(fill.glow_at.zw * base_h, vec2<f32>(1.0));
+        let centre = vec2<f32>(fill.glow_at.x * in.size.x, fill.glow_at.y * base_h);
+        let d = length((in.uv * in.size - centre) / radii);
         let g = fill.glow.a * clamp(1.0 - d, 0.0, 1.0);
         let a = g + col.a * (1.0 - g);
         col = vec4<f32>((fill.glow.rgb * g + col.rgb * col.a * (1.0 - g)) / max(a, 1e-4), a);
