@@ -7,8 +7,10 @@
 //! ([`SAFE_X`] a cela vyska) jsou videt vzdy, oriznout se smi jen krajina po stranach. V okne
 //! sirsim nez obrazek (prohlizec, ultrasiroky monitor) nebo vyssim zbyde misto: to vyplni rozmazana
 //! ztmavena kopie obrazku. V obrazku je namalovany ukazatel prubehu: pres jeho vnitrek ([`BAR`],
-//! v pixelech obrazku) se polozi tmavy zlab a modra vypln podle skutecneho prubehu. Kdyz se obrazek
-//! nenacte, zustane puvodni loading screen.
+//! v pixelech obrazku) se polozi tmavy zlab a modra vypln podle skutecneho prubehu. Vnitrek ramu ma
+//! spicate konce, proto zlab i vypln maji tvar protazeneho sestiuhelniku ([`bar_texture`]): textura
+//! se spickami se kresli jako devitidilna, stred se natahuje a spicky drzi tvar, takze i celo vyplne
+//! je spicka. Kdyz se obrazek nenacte, zustane puvodni loading screen.
 //!
 //! Bevy v klientu PNG nenacita (bez funkce `png`), obrazek dekoduje knihovna `image`.
 
@@ -17,7 +19,14 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 /// Vnitrek namalovaneho ukazatele prubehu v pixelech obrazku: vlevo, nahore, vpravo, dole.
-const BAR: [f32; 4] = [344.0, 773.0, 1191.0, 806.0];
+/// Vlevo a vpravo jsou hroty spicek, nahore a dole vnitrni hrana zlateho ramu.
+const BAR: [f32; 4] = [343.0, 772.0, 1195.0, 804.0];
+
+/// Textura zlabu a vyplne: vyska a delka jedne spicky v pixelech textury. Spicka ramu je asi
+/// 14 px obrazku dlouha pri vysce 32 px; textura je ctyrikrat vetsi kvuli hladkym hranam.
+const BAR_TEX_H: u32 = 128;
+const BAR_TEX_TIP: u32 = 56;
+const BAR_TEX_W: u32 = 2 * BAR_TEX_TIP + 8;
 
 /// Co z obrazku musi byt videt na sirku (pixely obrazku, soumerne kolem stredu): od cipu plaste
 /// rytire a leveho lva ukazatele po praveho lva. Na vysku je to cely obrazek (hlava rytire je
@@ -93,6 +102,52 @@ fn backdrop(img: &image::RgbaImage) -> image::RgbaImage {
     image::imageops::blur(&small, 5.0)
 }
 
+/// Protazeny sestiuhelnik (spicky vlevo a vpravo) s vyhlazenou hranou. `color(v, edge)` da barvu
+/// pro vysku `v` (0 nahore, 1 dole) a vzdalenost `edge` od hrany tvaru v pixelech textury.
+fn bar_texture(color: impl Fn(f32, f32) -> [f32; 4]) -> image::RgbaImage {
+    let (w, h, tip) = (BAR_TEX_W as f32, BAR_TEX_H as f32, BAR_TEX_TIP as f32);
+    let half = h / 2.0;
+    // Sklon spicky: o kolik pixelu vysky se tvar otevre na pixel delky.
+    let slope = half / tip;
+    let norm = (1.0 + slope * slope).sqrt();
+    image::RgbaImage::from_fn(BAR_TEX_W, BAR_TEX_H, |x, y| {
+        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+        let from_end = px.min(w - px);
+        let dy = (py - half).abs();
+        // Vzdalenost dovnitr od nejblizsi hrany: sikma hrana spicky, nebo horni a dolni okraj.
+        let edge = ((from_end * slope - dy) / norm).min(half - dy);
+        let [r, g, b, a] = color(py / h, edge);
+        let cover = (edge + 0.5).clamp(0.0, 1.0);
+        let byte = |c: f32| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
+        image::Rgba([byte(r), byte(g), byte(b), byte(a * cover)])
+    })
+}
+
+/// Tmavy zlab: skoro cerna modr, u hran jeste tmavsi (vypada zapustene).
+fn trough_color(v: f32, edge: f32) -> [f32; 4] {
+    let lift = (edge / 20.0).clamp(0.0, 1.0) * (1.0 - v) * 0.05;
+    [0.012 + lift * 0.5, 0.018 + lift * 0.7, 0.04 + lift, 1.0]
+}
+
+/// Modra vypln: svisly prechod se svetlym pruhem nad stredem (jako namalovana vypln v obrazku)
+/// a ztmavenim u hran, aby nesvitila az do zlata ramu.
+fn fill_color(v: f32, edge: f32) -> [f32; 4] {
+    let mix = |a: [f32; 3], b: [f32; 3], t: f32| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    const TOP: [f32; 3] = [0.02, 0.10, 0.50];
+    const GLOW: [f32; 3] = [0.16, 0.62, 1.0];
+    const BODY: [f32; 3] = [0.03, 0.28, 0.92];
+    const BOTTOM: [f32; 3] = [0.01, 0.07, 0.42];
+    let c = if v < 0.38 {
+        mix(TOP, GLOW, (v / 0.38).powf(1.6))
+    } else if v < 0.6 {
+        mix(GLOW, BODY, (v - 0.38) / 0.22)
+    } else {
+        mix(BODY, BOTTOM, ((v - 0.6) / 0.4).powf(1.4))
+    };
+    let shade = 0.45 + 0.55 * (edge / 12.0).clamp(0.0, 1.0);
+    [c[0] * shade, c[1] * shade, c[2] * shade, 1.0]
+}
+
 fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let path = assets_dir().join("ui").join("loading.png");
     let Some(image) = load_png(&path) else {
@@ -102,6 +157,17 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let size = Vec2::new(image.width() as f32, image.height() as f32);
     let blurred = images.add(texture(backdrop(&image)));
     let handle = images.add(texture(image));
+    let trough = images.add(texture(bar_texture(trough_color)));
+    let fill = images.add(texture(bar_texture(fill_color)));
+    // Devitidilna textura: rohy jsou poloviny spicek (pres celou vysku), stred se natahuje.
+    let sliced = || {
+        let inset = Vec2::new(BAR_TEX_TIP as f32, BAR_TEX_H as f32 / 2.0);
+        NodeImageMode::Sliced(bevy::sprite::TextureSlicer {
+            border: bevy::sprite::BorderRect { min_inset: inset, max_inset: inset },
+            max_corner_scale: 8.0,
+            ..default()
+        })
+    };
     commands.insert_resource(HdLoading { size });
     let abs = || Node { position_type: PositionType::Absolute, ..default() };
     commands
@@ -137,17 +203,8 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                 // Mekky stin na prechodu do pozadi; kdyz obrazek okno vyplni, je mimo nej.
                 BoxShadow::new(Color::srgba(0.0, 0.0, 0.0, 0.85), Val::Px(0.0), Val::Px(0.0), Val::Px(0.0), Val::Px(40.0)),
             ));
-            root.spawn((HdLoadingTrough, abs(), BackgroundColor(Color::srgb(0.02, 0.03, 0.06))));
-            root.spawn((
-                HdLoadingFill,
-                abs(),
-                BackgroundGradient::from(LinearGradient::to_bottom(vec![
-                    ColorStop::percent(Color::srgb(0.35, 0.65, 1.0), 0.0),
-                    ColorStop::percent(Color::srgb(0.1, 0.35, 0.95), 55.0),
-                    ColorStop::percent(Color::srgb(0.05, 0.2, 0.7), 100.0),
-                ])),
-                BoxShadow::new(Color::srgba(0.3, 0.6, 1.0, 0.6), Val::Px(0.0), Val::Px(0.0), Val::Px(0.0), Val::Px(8.0)),
-            ));
+            root.spawn((HdLoadingTrough, abs(), ImageNode { image: trough, image_mode: sliced(), ..default() }));
+            root.spawn((HdLoadingFill, abs(), ImageNode { image: fill, image_mode: sliced(), ..default() }));
         });
 }
 
@@ -185,8 +242,17 @@ fn update(
             (at.x, at.y, hd.size.x * s, hd.size.y * s)
         } else {
             let full = (BAR[2] - BAR[0]) * s;
-            let width = if fill { full * progress.clamp(0.0, 1.0) } else { full };
-            (at.x + BAR[0] * s, at.y + BAR[1] * s, width, (BAR[3] - BAR[1]) * s)
+            let height = (BAR[3] - BAR[1]) * s;
+            // Vypln kratsi nez dve spicky by se zdeformovala: zacina az od teto delky.
+            let least = height * BAR_TEX_W as f32 / BAR_TEX_H as f32;
+            let width = if !fill {
+                full
+            } else if progress > 0.004 {
+                (full * progress.clamp(0.0, 1.0)).max(least)
+            } else {
+                0.0
+            };
+            (at.x + BAR[0] * s, at.y + BAR[1] * s, width, height)
         };
         let (l, t, width, height) = (Val::Px(l), Val::Px(t), Val::Px(width), Val::Px(height));
         if node.left != l || node.top != t || node.width != width || node.height != height {
