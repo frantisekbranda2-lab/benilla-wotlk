@@ -85,11 +85,10 @@ const VYSKA = 915;
 // Menu Hero Defense (glue/HeroDefenseGlue v modulu serveru) v okne 1917x915. Kdyz se menu zmeni,
 // precist nove souradnice ze snimku <jmeno>-24.png (levy horni roh je 0,0).
 const MENU = {
-  hrdinove: [335, 218],
-  novyHrdina: [335, 657],
+  novyHrdina: [288, 854],
   poleJmena: [396, 718],
   vytvorit: [1568, 435],
-  hrat: [1557, 637],
+  hrat: [1157, 207], // Hrat sam (bez lobby)
 };
 // Kolik vln zkouska pusti a po kolika sekundach.
 const VLN = 9;
@@ -338,7 +337,6 @@ if (novyHrdina) {
   // Menu musi byt hotove driv, nez se do nej klika: prvni klik je 10 s po jeho ohlaseni.
   kroky.push('--cekej', 'net: parked at character select@16');
   snimky.push(24, 46);
-  klik(MENU.hrdinove, 26);
   klik(MENU.novyHrdina, 30);
   klik(MENU.poleJmena, 36);
   kroky.push('--text', `${hrdina}@37`);
