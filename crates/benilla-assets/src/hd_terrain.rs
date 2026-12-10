@@ -54,6 +54,11 @@ const GRID_APRON: f64 = 4.2;
 /// `MARKET_PAD`: do 3 yd od obchodnika je sit jiste rovna (rekvizity tam smi stat).
 pub(crate) const MARKET: (f64, f64) = (98.5, 20.0);
 pub(crate) const MARKET_PAD: f64 = 9.0;
+/// Vyvolavac elit: server ho stavi vedle Cerneho trhu dal od rampy, mistne jako `MARKET` (server
+/// `hd_defs.h`, `HD_CHAMPION_CALLER_FORWARD` a `HD_CHAMPION_CALLER_LEFT`). Stoji jeste v dosahu
+/// vyklenku trhu: ze sit je kolem nej rovna, hlida `hd_mesh_check`; o yard dal od trhu uz neni.
+#[cfg(test)]
+pub(crate) const CHAMPION_CALLER: (f64, f64) = (99.0, 25.0);
 
 pub(crate) const P_NEAR: f64 = FINAL_PATH - MARGIN;
 const P_FAR: f64 = ARENA_FAR + MARGIN;

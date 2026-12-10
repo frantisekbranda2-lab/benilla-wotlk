@@ -450,6 +450,36 @@ fn market_niche_is_flat_on_the_terrain_mesh() {
 }
 
 #[test]
+fn champion_caller_spot_is_flat_on_the_terrain_mesh() {
+    // Vyvolavac elit stoji vedle Cerneho trhu: do 2 yd od nej je sit presne ve vysce plosiny, jinak
+    // by stal ve svahu skaly pred plosinou jako driv obchodnik.
+    for shift in SHIFTS {
+        let mesh = Mesh::new(shift);
+        for k in 1..t::SLOTS {
+            let o = t::CO + f64::from(k) * t::step();
+            for i in -8..=8 {
+                for j in -8..=8 {
+                    let (df, dl) = (f64::from(i) * 0.25, f64::from(j) * 0.25);
+                    if df.hypot(dl) > 2.0 {
+                        continue;
+                    }
+                    let (f, l) = (t::CHAMPION_CALLER.0 + df, t::CHAMPION_CALLER.1 + dl);
+                    let (x, y) = (
+                        t::CX + f * o.cos() - l * o.sin(),
+                        t::CY + f * o.sin() + l * o.cos(),
+                    );
+                    let h = mesh.height_at(x, y);
+                    assert!(
+                        (h - t::PLATEAU_H).abs() < 1e-9,
+                        "posun {shift}: misto Vyvolavace elit areny {k} neni rovne ({f}, {l}): vyska {h}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn arena_grids_are_flat_on_the_terrain_mesh() {
     // Cela plocha mrizky vcetne krajnich car, po pul yardu: sit je vsude presne ve vysce plosiny.
     // Kontrola jen podle stredu trojuhelniku nestaci: trojuhelnik se stredem tesne za mrizkou do ni
