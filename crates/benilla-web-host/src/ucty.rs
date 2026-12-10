@@ -66,6 +66,9 @@ const FEEDBACK_STATES: [&str; 5] = ["novy", "precteny", "backlog", "vyrizeno", "
 const MAX_NOTE: usize = 200;
 /// Kolik feedbacku nejvys jde do prehledu (nove prvni, pak od nejnovejsiho).
 const FEEDBACK_ROWS: usize = 500;
+/// Herni server prepisuje radek stavu (`hd_server_status`) kazdych 10 s; starsi radek nez tolik
+/// sekund znamena, ze server nebezi.
+const STATUS_FRESH_S: i64 = 40;
 
 /// Nastaveni z prikazove radky serveru: soubor `klic = hodnota`.
 pub struct Config {
@@ -960,6 +963,37 @@ async fn request_decide(
 
 // --- `/api/sprava` -----------------------------------------------------------------------------------
 
+/// Vytizeni stroje, na kterem server stranky bezi (na hostingu tentyz jako herni server), z textu
+/// `/proc/loadavg` a `/proc/meminfo`: prumerna zatez za minutu, pocet jader a pamet v MB.
+fn parse_load(loadavg: &str, meminfo: &str, cpus: usize) -> Option<Value> {
+    let load: f64 = loadavg.split_whitespace().next()?.parse().ok()?;
+    let kb = |key: &str| -> Option<u64> {
+        meminfo
+            .lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()
+    };
+    let total = kb("MemTotal")?;
+    let available = kb("MemAvailable")?;
+    Some(j!({
+        "zatez": load, "jader": cpus,
+        "pamet_mb": total / 1024, "pamet_vyuzito_mb": total.saturating_sub(available) / 1024,
+    }))
+}
+
+/// [`parse_load`] tohoto stroje; `null` tam, kde `/proc` neni (Windows).
+fn machine_load() -> Value {
+    let read = |path: &str| std::fs::read_to_string(path).ok();
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    read("/proc/loadavg")
+        .zip(read("/proc/meminfo"))
+        .and_then(|(load, mem)| parse_load(&load, &mem, cpus))
+        .unwrap_or(Value::Null)
+}
+
 type RequestRow = (u32, String, String, String, String, String, String, String);
 type AccountRow = (
     u32,
@@ -1038,6 +1072,7 @@ impl Ucty {
             .await?;
         let limits = self.limits(&mut conn).await?;
         let feedback = self.feedback(&mut conn).await?;
+        let server = self.server_status(&mut conn).await?;
         let games: HashMap<u32, GameRow> = self
             .game_stats(&mut conn)
             .await?
@@ -1084,6 +1119,33 @@ impl Ucty {
             "nastaveni": limits.json(),
             "posta": self.posta.real(),
             "feedback": feedback,
+            "server": server,
+            "stroj": machine_load(),
+        }))
+    }
+
+    /// Stav herniho serveru z radku, ktery si herni server sam prepisuje v databazi postav
+    /// (`hd_server_status`, hd_status.cpp). `None`, kdyz tabulka jeste neni nebo je prazdna
+    /// (herni server neni aktualizovany). Cisla z neaktualniho radku nic nerikaji: `online` je
+    /// pak `false` a stranka je neukazuje.
+    async fn server_status(&self, conn: &mut Conn) -> Result<Option<Value>> {
+        let chars = &self.db_chars;
+        let query = format!(
+            "SELECT CAST(TIMESTAMPDIFF(SECOND, `updated`, NOW()) AS SIGNED), `uptime`, `sessions`, \
+             `players`, `lobbies`, `games`, DATE_FORMAT(`updated`, '%Y-%m-%d %H:%i') \
+             FROM `{chars}`.`hd_server_status` WHERE `id` = 1"
+        );
+        let row: Option<(i64, u32, u32, u32, u32, u32, String)> = match conn.query_first(query).await {
+            Ok(row) => row,
+            Err(mysql_async::Error::Server(e)) if e.code == 1146 => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        Ok(row.map(|(age, uptime, sessions, players, lobbies, games, updated)| {
+            j!({
+                "online": (0..=STATUS_FRESH_S).contains(&age), "updated": updated,
+                "uptime_s": uptime, "sessions": sessions, "players": players,
+                "lobbies": lobbies, "games": games,
+            })
         }))
     }
 
@@ -1450,6 +1512,18 @@ pub fn router(ucty: Arc<Ucty>) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_machine_load_reads_the_minute_average_and_used_memory() {
+        let mem = "MemTotal:        8130000 kB\nMemFree:          200000 kB\nMemAvailable:    6082000 kB\n";
+        let load = parse_load("0.68 0.66 0.77 1/321 50154\n", mem, 2).unwrap();
+        assert_eq!(load["zatez"], 0.68);
+        assert_eq!(load["jader"], 2);
+        assert_eq!(load["pamet_mb"], 7939);
+        assert_eq!(load["pamet_vyuzito_mb"], 2000);
+        assert!(parse_load("", mem, 2).is_none());
+        assert!(parse_load("0.5 0.5 0.5", "MemTotal: 5 kB\n", 2).is_none());
+    }
 
     #[test]
     fn usernames_and_passwords_are_what_the_game_accepts() {

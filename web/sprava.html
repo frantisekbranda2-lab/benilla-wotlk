@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Argent Stand: správa účtů</title>
+<title>Argent Stand: správa</title>
 <style>
   html, body { margin: 0; min-height: 100%; background: #0b0905; font: 14px/1.45 Verdana, Arial, sans-serif; color: #d8c89a; }
   header { display: flex; align-items: baseline; gap: 16px; padding: 14px 20px; border-bottom: 1px solid #5a4a22; background: #120e07; }
@@ -65,10 +65,26 @@
   #brana button, .brana button { width: 100%; margin-top: 16px; padding: 8px; }
   #brana p, .brana p { min-height: 1.4em; margin: 12px 0 0; text-align: center; color: #e06c5a; }
   .poznamka { margin: 6px 0; font-size: 12px; color: #8a7a52; }
+  nav { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0 0; border-bottom: 1px solid #5a4a22; }
+  nav button { padding: 7px 18px; color: #c8b27a; background: #16110a; border: 1px solid #3a3018; border-bottom: 0; border-radius: 4px 4px 0 0; }
+  nav button:hover { color: #f0d890; background: #1d1708; }
+  nav button.vybrana { color: #1a1206; background: #c8a24a; border-color: #c8a24a; }
+  nav button .stav { margin-left: 6px; }
+  nav button.vybrana .stav { color: #f4e9c8; background: #5a2a22; }
+  .dlazdice { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 8px 0; }
+  .dlazdice > div { padding: 10px 14px; border: 1px solid #3a3018; border-radius: 4px; background: #120e07; }
+  .dlazdice small { display: block; font-size: 12px; color: #8a7a52; }
+  .dlazdice b { display: block; margin-top: 2px; font: normal 22px Georgia, serif; color: #f0d890; }
+  .dlazdice b.bezi { color: #b8d8a0; }
+  .dlazdice b.nebezi { color: #e8a090; }
+  .dlazdice span { display: block; font-size: 12px; color: #8a7a52; }
+  .pruh { height: 5px; margin-top: 6px; border-radius: 3px; background: #2a2212; overflow: hidden; }
+  .pruh i { display: block; height: 100%; background: #c8a24a; }
+  .pruh i.hodne { background: #c8604a; }
   [hidden] { display: none !important; }
 </style>
 <header>
-  <h1>Argent Stand: správa účtů</h1>
+  <h1>Argent Stand: správa</h1>
   <a href="/">Hra</a>
   <span class="kdo" id="kdo"></span>
 </header>
@@ -94,42 +110,56 @@
 </form>
 
 <main id="obsah" hidden>
+  <nav id="zalozky">
+    <button type="button" data-zalozka="obecne">Obecné</button>
+    <button type="button" data-zalozka="hraci">Hráči<span class="stav ceka" id="zalozka-hraci" hidden></span></button>
+    <button type="button" data-zalozka="feedback">Feedback<span class="stav novy" id="zalozka-feedback" hidden></span></button>
+  </nav>
   <div class="radek">
     <label for="hledat">Filtr</label>
-    <input id="hledat" type="search" placeholder="jméno, e-mail nebo adresa (IP)">
+    <input id="hledat" type="search" placeholder="jméno, e-mail, adresa (IP) nebo text feedbacku">
     <button class="vedlejsi" id="obnovit" type="button">Obnovit</button>
     <span class="poznamka" id="posta"></span>
   </div>
 
+
+  <section data-zalozka="obecne">
+  <h2>Stav serveru <small id="stav-cas"></small></h2>
+  <div class="dlazdice" id="stav">
+    <div><small>Herní server</small><b id="stav-server">–</b><span id="stav-beh"></span></div>
+    <div><small>Hráči ve hře</small><b id="stav-hraci">–</b><span id="stav-pripojeni"></span></div>
+    <div><small>Lobby</small><b id="stav-lobby">–</b><span id="stav-hry"></span></div>
+    <div><small>Zátěž procesoru</small><b id="stav-zatez">–</b><span id="stav-jadra"></span><div class="pruh"><i id="stav-zatez-pruh"></i></div></div>
+    <div><small>Paměť</small><b id="stav-pamet">–</b><span id="stav-pamet-z"></span><div class="pruh"><i id="stav-pamet-pruh"></i></div></div>
+    <div><small>Účty</small><b id="stav-ucty">–</b><span id="stav-cekaji"></span></div>
+  </div>
+  <p class="poznamka" id="stav-poznamka"></p>
+
+  <h2>Limity žádostí</h2>
+  <form id="limity">
+    <div class="radek">
+      <label><input type="checkbox" name="registrace"> Registrace je otevřená</label>
+    </div>
+    <div class="radek">
+      <label>Celkem nejvýš</label><input type="number" name="limit_celkem" min="0" max="100000">
+      <label>žádostí za</label><input type="number" name="limit_celkem_minut" min="1" max="1000000">
+      <label>minut</label>
+    </div>
+    <div class="radek">
+      <label>Z jedné adresy nejvýš</label><input type="number" name="limit_adresa" min="0" max="100000">
+      <label>žádostí za</label><input type="number" name="limit_adresa_minut" min="1" max="1000000">
+      <label>minut</label>
+    </div>
+    <div class="radek"><button type="submit">Uložit limity</button></div>
+  </form>
+  </section>
+
+  <section data-zalozka="hraci" hidden>
   <h2>Žádosti <small id="zadosti-pocet"></small></h2>
   <div class="tabulka"><table id="zadosti">
     <thead><tr><th>Stav</th><th>Jméno účtu</th><th>E-mail</th><th>Adresa</th><th>Podáno</th><th>Rozhodnuto</th><th></th></tr></thead>
     <tbody></tbody>
   </table></div>
-
-  <h2>Feedback <small id="feedback-pocet"></small></h2>
-  <p class="poznamka" id="feedback-neni" hidden>Herní server feedback ještě neukládá (v databázi chybí tabulka
-    hd_feedback). Začne po aktualizaci herního serveru.</p>
-  <div id="feedback-obsah">
-    <p class="poznamka">Co hráči poslali tlačítkem Feedback ve hře nebo v menu. Stav a poznámku (třeba číslo bodu
-      v backlogu) uloží tlačítko Uložit; Kopírovat dá text i s údaji do schránky pro vložení do backlogu.</p>
-    <div class="radek">
-      <label for="feedback-stav">Ukázat</label>
-      <select id="feedback-stav">
-        <option value="otevrene">nové a rozpracované</option>
-        <option value="novy">jen nové</option>
-        <option value="precteny">přečtené</option>
-        <option value="backlog">v backlogu</option>
-        <option value="vyrizeno">vyřízené</option>
-        <option value="zamitnuto">zamítnuté</option>
-        <option value="vse">všechno</option>
-      </select>
-    </div>
-    <div class="tabulka"><table id="feedback">
-      <thead><tr><th>Stav</th><th>Kdy</th><th>Kdo</th><th>Druh a místo</th><th>Text</th><th>Vyřízení</th></tr></thead>
-      <tbody></tbody>
-    </table></div>
-  </div>
 
   <h2>Účty <small id="ucty-pocet"></small></h2>
   <p class="poznamka">Čas na serveru je čas přihlášení do hry (lobby i hra), čas ve hře jen rozehrané hry.
@@ -166,29 +196,39 @@
     <thead><tr><th>Druh</th><th>Vzor</th><th>Poznámka</th><th>Přidáno</th><th></th></tr></thead>
     <tbody></tbody>
   </table></div>
+  </section>
 
-  <h2>Limity žádostí</h2>
-  <form id="limity">
+  <section data-zalozka="feedback" hidden>
+  <h2>Feedback hráčů <small id="feedback-pocet"></small></h2>
+  <p class="poznamka" id="feedback-neni" hidden>Herní server feedback ještě neukládá (v databázi chybí tabulka
+    hd_feedback). Začne po aktualizaci herního serveru.</p>
+  <div id="feedback-obsah">
+    <p class="poznamka">Co hráči poslali tlačítkem Feedback ve hře nebo v menu. Stav a poznámku (třeba číslo bodu
+      v backlogu) uloží tlačítko Uložit; Kopírovat dá text i s údaji do schránky pro vložení do backlogu.</p>
     <div class="radek">
-      <label><input type="checkbox" name="registrace"> Registrace je otevřená</label>
+      <label for="feedback-stav">Ukázat</label>
+      <select id="feedback-stav">
+        <option value="otevrene">nové a rozpracované</option>
+        <option value="novy">jen nové</option>
+        <option value="precteny">přečtené</option>
+        <option value="backlog">v backlogu</option>
+        <option value="vyrizeno">vyřízené</option>
+        <option value="zamitnuto">zamítnuté</option>
+        <option value="vse">všechno</option>
+      </select>
     </div>
-    <div class="radek">
-      <label>Celkem nejvýš</label><input type="number" name="limit_celkem" min="0" max="100000">
-      <label>žádostí za</label><input type="number" name="limit_celkem_minut" min="1" max="1000000">
-      <label>minut</label>
-    </div>
-    <div class="radek">
-      <label>Z jedné adresy nejvýš</label><input type="number" name="limit_adresa" min="0" max="100000">
-      <label>žádostí za</label><input type="number" name="limit_adresa_minut" min="1" max="1000000">
-      <label>minut</label>
-    </div>
-    <div class="radek"><button type="submit">Uložit limity</button></div>
-  </form>
+    <div class="tabulka"><table id="feedback">
+      <thead><tr><th>Stav</th><th>Kdy</th><th>Kdo</th><th>Druh a místo</th><th>Text</th><th>Vyřízení</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </div>
+  </section>
 </main>
 <div id="hlaska" hidden></div>
 <script>
-  // Sprava uctu: zadosti, ucty se statistikami her, odmitane adresy a limity. Data dava
-  // `/api/sprava/*` jen sezeni herniho uctu s pravy spravce hry; stranka sama nic nevi.
+  // Sprava ve trech zalozkach: Obecne (stav serveru a limity zadosti), Hraci (zadosti, ucty se
+  // statistikami her, odmitane adresy) a Feedback. Data dava `/api/sprava/*` jen sezeni herniho
+  // uctu s pravy spravce hry; stranka sama nic nevi.
   const $ = (id) => document.getElementById(id);
   let data = null;
   let razeni = { klic: 'user', dolu: false };
@@ -318,6 +358,9 @@
     }
     if (!zadosti.rows.length) prazdny(zadosti, 7, data.zadosti.length ? 'Filtru nic neodpovídá.' : 'Žádné žádosti.');
     $('zadosti-pocet').textContent = cekajicich ? `čeká ${cekajicich}` : 'žádná nečeká';
+    $('zalozka-hraci').textContent = cekajicich;
+    $('zalozka-hraci').hidden = !cekajicich;
+    vykresliStav(cekajicich);
 
     vykresliFeedback(hledane);
 
@@ -406,6 +449,7 @@
     $('feedback-obsah').hidden = !zapnuty;
     if (!zapnuty) {
       $('feedback-pocet').textContent = '';
+      $('zalozka-feedback').hidden = true;
       return;
     }
     const telo = $('feedback').tBodies[0];
@@ -468,6 +512,69 @@
     }
     if (!telo.rows.length) prazdny(telo, 6, data.feedback.length ? 'Výběru nic neodpovídá.' : 'Zatím žádný feedback.');
     $('feedback-pocet').textContent = novych ? `nových ${novych}` : 'žádný nový';
+    $('zalozka-feedback').textContent = novych;
+    $('zalozka-feedback').hidden = !novych;
+  }
+
+  // Zalozka Obecne: stav herniho serveru (hlasi ho sam do databaze) a vytizeni stroje.
+  function pruh(id, podil) {
+    const p = $(id);
+    p.style.width = Math.round(Math.min(1, Math.max(0, podil)) * 100) + '%';
+    p.className = podil > 0.85 ? 'hodne' : '';
+  }
+
+  function vykresliStav(cekajicich) {
+    const server = data.server;
+    const bezi = !!(server && server.online);
+    $('stav-server').textContent = !server ? 'neznámý' : bezi ? 'běží' : 'neběží';
+    $('stav-server').className = !server ? '' : bezi ? 'bezi' : 'nebezi';
+    $('stav-beh').textContent = bezi ? 'bez přestávky ' + doba(server.uptime_s)
+      : server ? 'naposled se ohlásil ' + server.updated : '';
+    $('stav-hraci').textContent = bezi ? server.players : '–';
+    $('stav-pripojeni').textContent = bezi ? `připojených účtů ${server.sessions} (i v menu)` : '';
+    $('stav-lobby').textContent = bezi ? server.lobbies : '–';
+    $('stav-hry').textContent = bezi ? `rozehraných her ${server.games}` : '';
+    $('stav-poznamka').textContent = server ? ''
+      : 'Herní server svůj stav ještě nehlásí (v databázi chybí tabulka hd_server_status). Začne po své aktualizaci.';
+
+    const stroj = data.stroj;
+    $('stav-zatez').textContent = stroj ? Math.round(stroj.zatez / stroj.jader * 100) + ' %' : '–';
+    $('stav-jadra').textContent = stroj ? `průměr za minutu ${stroj.zatez.toFixed(2)} na ${stroj.jader} jádrech` : 'tento server ji neměří';
+    pruh('stav-zatez-pruh', stroj ? stroj.zatez / stroj.jader : 0);
+    $('stav-pamet').textContent = stroj ? Math.round(stroj.pamet_vyuzito_mb / stroj.pamet_mb * 100) + ' %' : '–';
+    $('stav-pamet-z').textContent = stroj ? `${stroj.pamet_vyuzito_mb} z ${stroj.pamet_mb} MB` : '';
+    pruh('stav-pamet-pruh', stroj ? stroj.pamet_vyuzito_mb / stroj.pamet_mb : 0);
+
+    $('stav-ucty').textContent = data.ucty.length;
+    if (cekajicich !== undefined) $('stav-cekaji').textContent = cekajicich ? `žádostí čeká ${cekajicich}` : 'žádná žádost nečeká';
+    $('stav-cas').textContent = 'k ' + new Date().toLocaleTimeString('cs');
+  }
+
+  // Zalozky. Vybrana se drzi v adrese (#hraci), aby ji nove nacteni stranky nezmenilo.
+  const ZALOZKY = ['obecne', 'hraci', 'feedback'];
+  let zalozka = 'obecne';
+  function vyber(jmeno, doAdresy) {
+    zalozka = ZALOZKY.includes(jmeno) ? jmeno : 'obecne';
+    for (const cast of document.querySelectorAll('section[data-zalozka]')) cast.hidden = cast.dataset.zalozka !== zalozka;
+    for (const t of document.querySelectorAll('#zalozky button')) t.classList.toggle('vybrana', t.dataset.zalozka === zalozka);
+    // Filtr hleda v hracich a ve feedbacku; v Obecnem nema co filtrovat.
+    $('hledat').parentElement.querySelector('label').hidden = zalozka === 'obecne';
+    $('hledat').hidden = zalozka === 'obecne';
+    if (doAdresy) history.replaceState(null, '', '#' + zalozka);
+  }
+
+  // Stav serveru se na zalozce Obecne obnovuje sam. Jen dlazdice: zbytek stranky se neprekresluje,
+  // aby se neztratilo rozepsane vyrizeni feedbacku.
+  async function obnovStav() {
+    if (!data || zalozka !== 'obecne' || document.hidden || $('obsah').hidden) return;
+    try {
+      const odpoved = await fetch('/api/sprava/prehled', { cache: 'no-store' });
+      if (!odpoved.ok) return;
+      const nove = await odpoved.json();
+      data.server = nove.server;
+      data.stroj = nove.stroj;
+      vykresliStav();
+    } catch { /* dalsi pokus za chvili */ }
   }
 
   function vyplnLimity() {
@@ -575,6 +682,12 @@
   });
 
   $('hledat').addEventListener('input', vykresli);
+  for (const t of document.querySelectorAll('#zalozky button')) {
+    t.addEventListener('click', () => vyber(t.dataset.zalozka, true));
+  }
+  window.addEventListener('hashchange', () => vyber(location.hash.slice(1), false));
+  vyber(location.hash.slice(1), false);
+  setInterval(obnovStav, 20000);
   $('feedback-stav').addEventListener('change', vykresli);
   $('obnovit').addEventListener('click', () => nacti(true));
   for (const zahlavi of document.querySelectorAll('#ucty th.radit')) {
