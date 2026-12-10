@@ -44,12 +44,15 @@ const DEAL_SECS: f32 = 0.38;
 const PICK_SECS: f32 = 0.28;
 
 const RARITY_NAMES: [&str; 5] = ["Bezna", "Neobvykla", "Vzacna", "Epicka", "Legendarni"];
+const RARITY_NAMES_EN: [&str; 5] = ["Common", "Uncommon", "Rare", "Epic", "Legendary"];
 /// Sesta barva (zlata) je jen pro kartu rasy (The Venture Co.), kouzla maji rarity 0 az 4.
 const RARITY_COLORS: [Color; 6] = [COMMON, UNCOMMON, RARE, EPIC, LEGENDARY, GOLD];
 /// Nadpis podle kategorie nabidky: 0 az 3 knizky, 4 vyber za level (`HdSpellbook::Update`), 5 vyber
 /// rasy stavby na zacatku hry (`HdSpellbook::OfferRace`).
 const TITLES: [&str; 6] =
     ["KNIHA UTOKU", "KNIHA ZKAZY", "KNIHA PODPORY", "KNIHA OBRANY", "NOVY LEVEL", "VYBER RASU"];
+const TITLES_EN: [&str; 6] =
+    ["BOOK OF ATTACK", "BOOK OF DOOM", "BOOK OF SUPPORT", "BOOK OF DEFENSE", "NEW LEVEL", "CHOOSE A RACE"];
 
 fn rarity_color(r: u8) -> Color {
     RARITY_COLORS[usize::from(r.min(5))]
@@ -245,7 +248,10 @@ fn sync_offer(
     spells: Option<Res<crate::ui_action::Spells>>,
     mut fills: ResMut<Assets<FillMaterial>>,
     me: Query<&crate::net::ObjectStore, With<crate::net::SelfPlayer>>,
+    cvars: Option<Res<crate::cvars::Cvars>>,
 ) {
+    // Jazyk textu okna (CVar hdLanguage, prepina addon Lang.lua); texty karet uz prelozil addon.
+    let en = cvars.as_deref().and_then(|c| c.get("hdLanguage")).is_some_and(|v| v == "en");
     let (serial, open, category, cards, rerolls) = {
         let Ok(b) = HD_CARDS.lock() else { return };
         if b.serial == ui.serial {
@@ -276,6 +282,7 @@ fn sync_offer(
         spells.as_deref(),
         me.single().ok(),
         &mut fills,
+        en,
     );
     ui.root = Some(root);
 }
@@ -290,6 +297,7 @@ fn spawn_root(
     spells: Option<&crate::ui_action::Spells>,
     me: Option<&crate::net::ObjectStore>,
     fills: &mut Assets<FillMaterial>,
+    en: bool,
 ) -> Entity {
     let race = category == RACE_CATEGORY;
     commands
@@ -309,13 +317,18 @@ fn spawn_root(
             bevy::ui::FocusPolicy::Pass,
         ))
         .with_children(|root| {
-            let title = TITLES.get(usize::from(category)).copied().unwrap_or("KNIHA KOUZEL");
+            let title = if en {
+                TITLES_EN.get(usize::from(category)).copied().unwrap_or("SPELLBOOK")
+            } else {
+                TITLES.get(usize::from(category)).copied().unwrap_or("KNIHA KOUZEL")
+            };
             root.spawn(centered(f, title, 52.0, GOLD));
             // Napoveda je jen tady nad kartami: radek pod nimi zakryvala lista jednotek.
-            let hint = if race {
-                "Za koho budes stavet jednotky? Klikni na kartu."
-            } else {
-                "Klikni na kartu, kterou chces"
+            let hint = match (race, en) {
+                (true, false) => "Za koho budes stavet jednotky? Klikni na kartu.",
+                (false, false) => "Klikni na kartu, kterou chces",
+                (true, true) => "Which race will you build units from? Click a card.",
+                (false, true) => "Click the card you want",
             };
             root.spawn(centered(f, hint, 16.0, Color::srgb(0.85, 0.78, 0.6)));
             root.spawn(Node {
@@ -326,7 +339,7 @@ fn spawn_root(
             })
             .with_children(|row| {
                 for (i, card) in cards.iter().enumerate() {
-                    spawn_card(row, f, i, card, race, spells, me, fills);
+                    spawn_card(row, f, i, card, race, spells, me, fills, en);
                 }
             });
             // Vyber rasy nema "Vybrat pozdeji": hrac klikne na kartu rasy (i te, kterou uz ma).
@@ -342,14 +355,16 @@ fn spawn_root(
             })
             .with_children(|row| {
                 row.spawn((LaterButton, small_button(LATER_RING))).with_children(|b| {
-                    b.spawn(centered(f, "Vybrat pozdeji", 15.0, GOLD));
+                    let later = if en { "Choose later" } else { "Vybrat pozdeji" };
+                    b.spawn(centered(f, later, 15.0, GOLD));
                 });
                 // Prehodit karty: jen kdyz ho addon nabidce dal; bez nabiti sede a nejde stisknout.
                 let Some(count) = rerolls else { return };
                 let live = count > 0;
                 let (ring, ink) = if live { (LATER_RING, GOLD) } else { (REROLL_RING_OFF, DIM) };
                 row.spawn((RerollButton(live), small_button(ring))).with_children(|b| {
-                    b.spawn(centered(f, format!("Prehodit karty ({count})"), 15.0, ink));
+                    let reroll = if en { "Reroll cards" } else { "Prehodit karty" };
+                    b.spawn(centered(f, format!("{reroll} ({count})"), 15.0, ink));
                 });
             });
         })
@@ -366,6 +381,7 @@ fn spawn_card(
     spells: Option<&crate::ui_action::Spells>,
     me: Option<&crate::net::ObjectStore>,
     fills: &mut Assets<FillMaterial>,
+    en: bool,
 ) {
     let rc = rarity_color(card.rarity);
     // Karta rasy: vyssi, vetsi obrazek, bez jmena rarity a text v bodech zarovnany vlevo.
@@ -373,8 +389,9 @@ fn spawn_card(
     let card_w = if race { RACE_CARD_W } else { CARD_W };
     let icon = if race { 96.0 } else { 74.0 };
     // Nove kouzlo: jeho popis z klienta nad bonusem ze serveru.
+    // V jinem jazyce nez cestine popis prelozeny posila addon v textu karty (Spellbook.lua).
     let mut desc = String::new();
-    if card.is_new {
+    if card.is_new && !en {
         if let Some(d) = spells.and_then(|s| s.catalog.get(card.spell)).and_then(|d| d.description.clone()) {
             desc.push_str(&super::spell_text::expand(&d, me));
             desc.push_str("\n\n");
@@ -463,7 +480,8 @@ fn spawn_card(
         .with_children(|top| {
             top.spawn(text(f, format!("{}", i + 1), 15.0, DIM));
             // U karty rasy je rarita jen barva karty, jmeno rarity by matlo.
-            let rarity = if race { "" } else { RARITY_NAMES[usize::from(card.rarity.min(4))] };
+            let names = if en { &RARITY_NAMES_EN } else { &RARITY_NAMES };
+            let rarity = if race { "" } else { names[usize::from(card.rarity.min(4))] };
             top.spawn(text(f, rarity, 13.0, rc));
         });
         // Ikona v pozlacenem luzku.

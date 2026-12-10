@@ -3829,6 +3829,8 @@
 /hd/assets/castle/castle.glb.meta
 /hd/assets/ui/loading.png
 /hd/glue/herodefenseglue/hdcommon.lua
+/hd/glue/herodefenseglue/hdlang.lua
+/hd/glue/herodefenseglue/hdlangen.lua
 /hd/glue/herodefenseglue/hdcontrols.lua
 /hd/glue/herodefenseglue/hdcreate.lua
 /hd/glue/herodefenseglue/hdfeedback.lua
@@ -3849,6 +3851,8 @@
 /hd/interface/addons/herodefense/frames.lua
 /hd/interface/addons/herodefense/herodefense.lua
 /hd/interface/addons/herodefense/herodefense.toc
+/hd/interface/addons/herodefense/lang.lua
+/hd/interface/addons/herodefense/langen.lua
 /hd/interface/addons/herodefense/hud.lua
 /hd/interface/addons/herodefense/itemaffixes.lua
 /hd/interface/addons/herodefense/layout.lua

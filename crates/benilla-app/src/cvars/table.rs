@@ -1244,6 +1244,11 @@ pub(crate) const REGISTERED: &[Registered] = &[
         "0",
         "Hero Defense: 1 while the main menu paints its own backdrop picture; 3.3.5a has none",
     ),
+    ours(
+        "hdLanguage",
+        "cs",
+        "Hero Defense: the language of the game's own texts, cs or en (addon Lang.lua, the card window); 3.3.5a has none",
+    ),
     same("readScanning", "0"),
     same("readContest", "0"),
     // The screenshot writer's rows (`0x401ee4` "jpeg", `0x401f0c` "3", flags 1): `tga` in any case
